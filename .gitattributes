@@ -1,0 +1,15 @@
+* text=auto eol=crlf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.dll binary
+*.pdb binary
+*.zip binary
+*.7z binary
+*.dat binary
+*.bin binary
+
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
