@@ -6,10 +6,16 @@ Press **Home** to open the panel. Select **English** at the top, next to the men
 
 ## Getting started
 
-1. With the game closed, extract the package for your Steam build into the folder containing `Gunfire Reborn.exe`. Back up any existing mod files you want to keep. For a source build, see the [build instructions](install.md).
-2. Start the game through Steam. Allow time for the loader to generate its cache on the first launch after a game update.
-3. Open the panel in the main menu or during a solo run. **F7** is the default backup key. An existing configuration may use another key.
+1. Close the game and download the Windows package [GRAssist-v0.49.0-win-x64.zip](https://github.com/Sakura1618/Gunfire-Reborn-MOD/releases/download/v0.49.0/GRAssist-v0.49.0-win-x64.zip). It includes BepInEx, the .NET runtime, the Unity 2018.4.36 libraries, ImGui and a font. The source archives are for developers.
+2. In Steam, right-click Gunfire Reborn and select **Manage → Browse local files**. Back up any existing mod files, then extract everything next to `Gunfire Reborn.exe`. Keep `BepInEx/unity-libs/2018.4.36.zip` intact.
+3. Launch through Steam. At the main menu, press **Home**, then **English**. The default backup key is **F7**. Existing settings can override both keys.
 4. Hover over a setting for details. Under **Misc**, use **Rebind** to change the menu key. Press Esc to cancel a binding.
+
+The first launch after installation or a game update can take longer. BepInEx builds and caches interop assemblies for the installed game. Our first launch after the update took about one minute, including 34 seconds to build those assemblies. Please wait for the main menu. Later launches normally reuse the cache.
+
+If the game updates before the mod, GRAssist automatically disables its menu and features when it cannot verify the fingerprint of `GameAssembly.dll`. If you see `HOOK_BUILD MISMATCH` in `BepInEx/cache/GRAssist/plugin-heartbeat.log`, wait for or install a mod release matching your Steam build. Reinstalling the same old version will not help.
+
+For a source build, see the [build instructions](install.md).
 
 ## Settings by tab
 
@@ -34,6 +40,6 @@ Language = en
 - `zh` is the default. `en` selects English. If the Chinese font is unavailable, the panel uses English until a compatible font loads. Your saved preference stays intact.
 - The language setting covers the panel, tooltips, units, HUD, overlay categories and mod-generated hints. Names and descriptions supplied by the game follow the game's language. Diagnostic reports and configuration comments may contain Chinese.
 - English damage values use decimal units. For example, **1.5M** means 1,500,000 and **2.5B** means 2,500,000,000.
-- If the panel is missing, check the loader log for `Loading [GRAssist 0.49.0]` and the mod log for `HOOK_BUILD ok`. A build mismatch disables the mod until a compatible version is installed.
+- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.49.0]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
 
 [Configuration reference](config-reference.md) · [中文使用手册](usage.md)

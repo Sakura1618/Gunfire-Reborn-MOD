@@ -15,6 +15,8 @@
 
 按 **Home** 打开面板，点击顶部 **English** 即可切换，点 **中文** 切回。切换时保留当前页，选择会写入 `BepInEx/config/gra.assist.cfg` 的 `[GUI]` 段。`Language = zh` 为默认中文，`Language = en` 为英文。缺少中文字体时临时使用英文，保留原设置。菜单、提示、单位、状态栏和模组标注随之切换。游戏提供的名称和说明沿用游戏语言，诊断文件和配置注释可能含中文。
 
+**首次启动慢是正常现象。** 首次安装或游戏更新后，BepInEx 需要读取当前游戏文件，生成模组与游戏交互所需的程序集并写入缓存。本机更新后第一次到主菜单约 60 秒，其中生成程序集约 34 秒。不同电脑耗时会有差异，请等待完成，避免反复启动。后续启动通常会复用缓存。
+
 1. 启动游戏，进入主菜单或关卡。
 2. 按 **Home**（备用键 **F7**）打开或关闭面板，两个键都能用。面板右上角的 × 也能关。
 3. 想让模组全权打怪：在「战斗」页打开**自动战斗**，或在游戏里按 **F6**（`Auto/ToggleKey`，可改）。你只管转视角和移动。
@@ -252,9 +254,9 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 
 ### 4.1 面板打不开
 
-1. 看日志里有没有 `IMGUI_LOAD … ok` 和 `IMGUI_ACTIVE active=True`。没有的话，检查 `BepInEx\plugins\GRAssist\` 里三个文件是否齐全。
-2. 看 `MENU_KEY primary='Home' -> Home`。如果键名写错了会保留旧值，可以直接在 cfg 里改回 `Home`。
-3. 游戏窗口必须在前台。
+1. **先查游戏版本。** 游戏更新后，如果模组尚未适配新的构建指纹，就会自动熔断。打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，找到本次启动的 `HOOK_BUILD`。出现 `MISMATCH` 时，面板和功能会全部停用。安装匹配当前游戏版本的模组后再试。
+2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.49.0]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
+3. **核对面板和按键。** 如果 `HOOK_BUILD ok`，检查 `IMGUI_LOAD … ok`、`IMGUI_ACTIVE … active=True` 和 `MENU_KEY`。把游戏窗口切回前台，按设置中的菜单键或备用键。默认是 Home 和 F7。
 
 ### 4.2 闪退
 
