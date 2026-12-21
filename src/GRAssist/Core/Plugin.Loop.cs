@@ -231,7 +231,7 @@ public partial class Plugin
             string sceneNow = FrameScene();
             _inLevel = int.TryParse(sceneNow, out _);
             // v0.32.0 (review #7): the epoch also follows the active scene's HANDLE (UnityEngine.SceneManagement.Scene
-            // .handle, dump.cs:389478). Reloading the SAME level (death -> retry) keeps the scene NAME but creates a
+            // .handle, dump.cs:390220). Reloading the SAME level (death -> retry) keeps the scene NAME but creates a
             // new scene with a new handle; up to v0.31.0 that path kept every per-level cache (outline / bones / FOV /
             // recoil originals / aim heads / LOS) pointing at destroyed objects.
             int handleNow = SafeSceneHandle();

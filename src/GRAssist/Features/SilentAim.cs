@@ -19,7 +19,7 @@ namespace GRAssist;
 ///
 /// The hook is the one the evidence doc ranked #1 and the DIR_PROBE then confirmed live:
 /// <c>CArgBase.GetScreenRayEndPos(CSkillBase skill, CCartoonBase cartoon, Ray cr, float dis, bool ignore,
-/// bool checkFirst)</c>, RVA <c>0x10B4E20</c> (build 27305904), unique address (shared_by=1), exactly **3** direct callers
+/// bool checkFirst)</c>, RVA <c>0x12C49A0</c> (build 27492174), unique address (shared_by=1), exactly **3** direct callers
 /// (`GetAimTargetPosition`, `GetSceneCenterPosition`, `CrtArgSightFakerAnglePos`) — and the user's own session
 /// showed it firing **278** times with `cartoon=CCartoonBase` for weapons 1105/1020/1402. It returns the world
 /// point the shot is aimed at, so rewriting ONLY that return value redirects the bullet **without touching the
@@ -59,7 +59,7 @@ internal static class SilentAim
         try
         {
             var t = GameApi.T("CArgBase");
-            // CArgBase.GetScreenRayEndPos(CSkillBase, CCartoonBase, Ray, float, bool, bool), RVA 0x10B4E20 (unique).
+            // CArgBase.GetScreenRayEndPos(CSkillBase, CCartoonBase, Ray, float, bool, bool), RVA 0x12C49A0 (unique).
             var m = HookGuard.Resolve(t, "GetScreenRayEndPos", "CSkillBase,CCartoonBase,Ray,Single,Boolean,Boolean");
             if (m == null || HookGuard.Reject(m, "CArgBase.GetScreenRayEndPos/6", "SILENT_AIM_PATCH") != null)
             {
@@ -107,12 +107,12 @@ internal static class SilentAim
         if (!_centerRay) TryBindCheckBulletFallback();
 
         Plugin.Heartbeat("SILENT_AIM_PATCH", _patched
-            ? "1/1 CArgBase.GetScreenRayEndPos/6 (RVA 0x10B4E20) -> postfix rewrites the returned aim point while enabled"
-            : "0/1 CArgBase.GetScreenRayEndPos/6 (RVA 0x10B4E20) NOT bound - 静默自瞄 is inert");
+            ? "1/1 CArgBase.GetScreenRayEndPos/6 (RVA 0x12C49A0) -> postfix rewrites the returned aim point while enabled"
+            : "0/1 CArgBase.GetScreenRayEndPos/6 (RVA 0x12C49A0) NOT bound - 静默自瞄 is inert");
         Plugin.Heartbeat("SPREAD_AIM_PATCH", _centerRay
-            ? "1/1 CArgBase.GetScreenRayEndPos/6 (RVA 0x10B4E20) -> center-ray prefix (shared with gra.assist.silentaim)"
+            ? "1/1 CArgBase.GetScreenRayEndPos/6 (RVA 0x12C49A0) -> center-ray prefix (shared with gra.assist.silentaim)"
             : _checkBullet
-                ? "1/1 fallback RayCastCartoon.CreateCheckBullet/2 (RVA 0x154B910) -> center-ray prefix (owner gra.assist.nospread)"
+                ? "1/1 fallback RayCastCartoon.CreateCheckBullet/2 (RVA 0x18E7130) -> center-ray prefix (owner gra.assist.nospread)"
                 : "0/1 no NoSpread route bound - 无扩散 keeps the legacy GetSpreadAccuracy/VectorShiftForAttDir patches only");
     }
 
@@ -137,7 +137,7 @@ internal static class SilentAim
             }
             var cam = CameraManager.MainCameraCom;
             if (cam == null) { SpreadSkip("no-camera"); return; }
-            // v0.33.0 (perf): typed calls (Game.UnityHelper.GetRayByScreenPos dump-27305904:1491570, CSkillBase.BaseOffPos 0x24).
+            // v0.33.0 (perf): typed calls (Game.UnityHelper.GetRayByScreenPos dump-27492174:1492747, CSkillBase.BaseOffPos 0x24).
             Ray center = global::Game.UnityHelper.GetRayByScreenPos(cam, 0f, 0f);
             if (skill is global::SkillBolt.CSkillBase sk) center.origin += sk.BaseOffPos;
             cr = center;
@@ -173,7 +173,7 @@ internal static class SilentAim
             }
             var cam = CameraManager.MainCameraCom;
             if (cam == null) { SpreadSkip("no-camera"); return; }
-            // v0.33.0 (perf): typed calls (Game.UnityHelper.GetRayByScreenPos dump-27305904:1491570, CSkillBase.BaseOffPos 0x24).
+            // v0.33.0 (perf): typed calls (Game.UnityHelper.GetRayByScreenPos dump-27492174:1492747, CSkillBase.BaseOffPos 0x24).
             Ray center = global::Game.UnityHelper.GetRayByScreenPos(cam, 0f, 0f);
             if (skill is global::SkillBolt.CSkillBase sk) center.origin += sk.BaseOffPos;
             end = center.origin + center.direction * Vector3.Distance(center.origin, end);
@@ -457,7 +457,7 @@ internal static class SilentAim
 /// <item><c>CSkillBase.IsCtrl</c> (0x20) is true for the hero's own casts; otherwise <c>AttID</c> (0x68) must
 /// equal <c>HeroEquipWeapon.HeroObj.ObjectID</c>;</item>
 /// <item><c>IsTeamer</c> (0x22) rejects a teammate's cast;</item>
-/// <item><c>Weapon</c> (0xB0) is an ITEM ID - <c>ItemManager.GetItemByID</c> (RVA 0xFA2970) resolves it, and
+/// <item><c>Weapon</c> (0xB0) is an ITEM ID - <c>ItemManager.GetItemByID</c> (RVA 0x11AD020) resolves it, and
 /// <c>ItemMainType</c> (0x20) must be <c>MAIN_TYPE_MAINWEAPON = 69632</c>, with <c>ItemSubType</c> (0x24)
 /// <c>SUB_TYPE_CLOSEWEAPON = 69640</c> (fists) excluded.</item>
 /// </list>

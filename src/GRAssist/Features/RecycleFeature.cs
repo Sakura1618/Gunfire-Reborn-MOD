@@ -14,22 +14,22 @@ namespace GRAssist;
 /// the game's own interact prompt state.
 ///
 /// EVIDENCE (build/dump/dump.cs, this build):
-///   * dump.cs:942191  `public class s2cnetwar` (TypeDefIndex 16663) - the C2GS/GS2C message table. The same
-///     class already carries `C2GSSkipCG` (RVA 0x6CF770), which this plugin calls in production (BossCgSkip.cs),
+///   * dump.cs:943050  `public class s2cnetwar` (TypeDefIndex 16663) - the C2GS/GS2C message table. The same
+///     class already carries `C2GSSkipCG` (RVA 0x6D0CC0), which this plugin calls in production (BossCgSkip.cs),
 ///     so a static call into it is a proven route.
-///   * dump.cs:942658  `public static void C2GSRecycleDrop(int iDrop)` - RVA 0x6CEBE0.
+///   * dump.cs:943517  `public static void C2GSRecycleDrop(int iDrop)` - RVA 0x6D0130.
 ///     **This is the entry point this file calls**: one int, no position, no extra state.
-///   * dump.cs:942661  `public static void C2GSPickUp(int iDrop, int iPos, int pickType = 0)` - RVA 0x6CEAA0.
+///   * dump.cs:943520  `public static void C2GSPickUp(int iDrop, int iPos, int pickType = 0)` - RVA 0x6CFFF0.
 ///     Same class, same `iDrop` first parameter, i.e. the two messages address a ground drop the same way.
-///   * dump.cs:942466  `GS2CRecycleDropInfo(s2cnetwar_GS2CRecycleDropInfoClass)` and
-///     dump.cs:942469  `GS2CRecycleDropResult(s2cnetwar_GS2CRecycleDropResultClass)` - the server answers.
-///   * dump.cs:1583367 `struct s2cnetwar_GS2CRecycleDropInfoClass { List<int> lstDropType; }` - the game tells the
+///   * dump.cs:943325  `GS2CRecycleDropInfo(s2cnetwar_GS2CRecycleDropInfoClass)` and
+///     dump.cs:943328  `GS2CRecycleDropResult(s2cnetwar_GS2CRecycleDropResultClass)` - the server answers.
+///   * dump.cs:1584578 `struct s2cnetwar_GS2CRecycleDropInfoClass { List<int> lstDropType; }` - the game tells the
 ///     client WHICH DROP TYPES are recyclable. We do not read it (it arrives as a net payload with no cached
 ///     static we can bind); our local filter is "weapon drop" and the server is the authority.
-///   * dump.cs:1583375 `struct s2cnetwar_GS2CRecycleDropResultClass { int iTarget; int iResult; int iCashType;
+///   * dump.cs:1584586 `struct s2cnetwar_GS2CRecycleDropResultClass { int iTarget; int iResult; int iCashType;
 ///     int iPrice; int iHero; }` - the reply names the recycled drop (`iTarget`), the result and the cash type
-///     (`RecycleCashType` enum, dump.cs:920700: NONE/GSCASH/CASH/S6_DICE_CURRENCY/DogMedal).
-///   * dump.cs:942802  `public static void C2GSRecycleUnDrop(int type, int id)` - the "undrop" variant that takes
+///     (`RecycleCashType` enum, dump.cs:921451: NONE/GSCASH/CASH/S6_DICE_CURRENCY/DogMedal).
+///   * dump.cs:943661  `public static void C2GSRecycleUnDrop(int type, int id)` - the "undrop" variant that takes
 ///     a TYPE + id; the plain RecycleDrop taking a single int is therefore the drop instance id, not a type.
 ///
 /// [INFERENCE] (stated, not guessed): `iDrop` is the drop entity's <c>NewPlayerObject.ObjectID</c> - the same id
@@ -41,11 +41,11 @@ namespace GRAssist;
 /// GS2CRecycleDropResult, which this build does not bind.
 ///
 /// DELIBERATELY NOT USED (traps for the next reader):
-///   * dump.cs:923910 `ClassPoolManager.RecycleDrop(NewPlayerObject ob)` - RVA 0x1C94F20. This returns the
+///   * dump.cs:924669 `ClassPoolManager.RecycleDrop(NewPlayerObject ob)` - RVA 0x2214FF0. This returns the
 ///     GameObject to the OBJECT POOL; calling it on a live ground weapon would despawn it without paying out.
-///   * dump.cs:980798 `RecycleWand(int wandID)` / dump.cs:979422 `RecycleWand(MagicWandUnit)` - the 魔法杖 /
+///   * dump.cs:981772 `RecycleWand(int wandID)` / dump.cs:980396 `RecycleWand(MagicWandUnit)` - the 魔法杖 /
 ///     module UI, not ground weapons.
-///   * dump.cs:927654 `RecRecycle(int objID, bool success, int cashType, ...)` - the client-side RECORD of a
+///   * dump.cs:928416 `RecRecycle(int objID, bool success, int cashType, ...)` - the client-side RECORD of a
 ///     result, i.e. a consequence of the reply, not the request.
 ///   * The Z-long-press fallback of the contract is NOT implemented: it needs a way to make a drop the current
 ///     interact target, and this build exposes no such setter (no `InteractMgr`/`SetInteractObj`/`CurInteractObj`
@@ -128,7 +128,7 @@ internal sealed class RecycleFeature
 
     // ---- route (bound once, cached) ----------------------------------------------------------
     private static bool _routeProbed;
-    private static MethodInfo _send;             // s2cnetwar.C2GSRecycleDrop(int), RVA 0x6CEBE0
+    private static MethodInfo _send;             // s2cnetwar.C2GSRecycleDrop(int), RVA 0x6D0130
     private static string _routeText = "?";
     private static bool _cupRouteProbed;
     private static MethodInfo _cupSend;          // v0.41.0: s2cnetwar.s2cnetwar_C2GSRecycleGoldenCup(int)
@@ -576,7 +576,7 @@ internal sealed class RecycleFeature
 
     /// <summary>
     /// v0.36.1: could the player recycle this drop right now? Live, not hidden, an <c>OCDropBase</c> component
-    /// (NewPlayerObject.DropOPCom 0xD8, dump.cs:1176298) that is operable (<c>m_IsCanOP</c> 0x48) and neither picked
+    /// (NewPlayerObject.DropOPCom 0xD8, dump.cs:1177367) that is operable (<c>m_IsCanOP</c> 0x48) and neither picked
     /// (<c>IsPickUp</c> 0x72) nor flying (<c>m_StartFly</c> 0x70). Direct field reads of the interop proxy, no game call.
     /// </summary>
     private static bool Recyclable(NewPlayerObject o, out string why)
@@ -1047,7 +1047,7 @@ internal sealed class RecycleFeature
             _routeText = "direct rva=" + HookGuard.RvaText(m);
             Plugin.Heartbeat("RECYCLE_ROUTE",
                 "bound s2cnetwar.C2GSRecycleDrop(Int32) rva=" + HookGuard.RvaText(m) +
-                " (dump.cs:942658, RVA 0x6CEBE0; the drop id is the one read off PlayerDict)");
+                " (dump.cs:943517, RVA 0x6D0130; the drop id is the one read off PlayerDict)");
             return _send;
         }
         catch (Exception e)

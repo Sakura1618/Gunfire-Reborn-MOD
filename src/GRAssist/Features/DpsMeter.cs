@@ -76,9 +76,10 @@ internal static class DpsMeter
     private static int _head, _count;
     private static long _cur, _max;             // published (Volatile)
     private static volatile string _hudText = "DPS 0 · 最高 0";
+    private static volatile string _hudTextEn = "DPS 0 · Peak 0";
 
     /// <summary>The ready-made HUD line (formatted on the compute thread). Any thread.</summary>
-    public static string HudText => _hudText;
+    public static string HudText => UiLanguage.English ? _hudTextEn : _hudText;
 
     /// <summary>Current DPS / run max (damage per second). Any thread.</summary>
     public static long Current => Volatile.Read(ref _cur);
@@ -316,7 +317,7 @@ internal static class DpsMeter
                     _count = 0;
                     Volatile.Write(ref _cur, 0);
                     Volatile.Write(ref _max, 0);
-                    _hudText = Line(0, 0);
+                    PublishHud(0, 0);
                     save = true;
                 }
 
@@ -332,7 +333,7 @@ internal static class DpsMeter
                     cur = WindowDps(now, total, freq, _window);
                     if (cur > max) { max = cur; Volatile.Write(ref _max, max); }
                     Volatile.Write(ref _cur, cur);
-                    if (++n % PublishEvery == 0) _hudText = Line(cur, max);
+                    if (++n % PublishEvery == 0) PublishHud(cur, max);
                     long work = Stopwatch.GetTimestamp() - now;
                     workTicks += work; works++;
                     if (work > workMax) workMax = work;
@@ -383,7 +384,11 @@ internal static class DpsMeter
         return inc <= 0 ? 0 : (long)(inc / dt);
     }
 
-    private static string Line(long cur, long max) => "DPS " + Cn(cur) + " · 最高 " + Cn(max);
+    private static void PublishHud(long cur, long max)
+    {
+        _hudText = "DPS " + Cn(cur) + " · 最高 " + Cn(max);
+        _hudTextEn = "DPS " + UiLanguage.EnglishNumber(cur) + " · Peak " + UiLanguage.EnglishNumber(max);
+    }
 
     private static void Summary(long cur, long max, long total, long inc, long workTicks, long workMax, long works, long freq, int k)
     {
@@ -425,7 +430,7 @@ internal static class DpsMeter
             }
             if (settled || max <= 0) max = 0;
             Volatile.Write(ref _max, max);
-            _hudText = Line(0, max);
+            PublishHud(0, max);
             Plugin.Heartbeat("DPS_RUN", $"restore max={max} ({Cn(max)}) settled={(settled ? 1 : 0)} file={p}");
         }
         catch (Exception e) { Plugin.Heartbeat("DPS_ERR", "restore " + e.GetType().Name + ": " + e.Message); }

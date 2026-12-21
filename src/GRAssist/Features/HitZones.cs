@@ -20,7 +20,7 @@ namespace GRAssist;
 /// </summary>
 internal static class HitZones
 {
-    /// <summary><c>Layer.Mask.RayCastCartoonMask</c> (dump.cs:911822) - the layers our bullets can hit.</summary>
+    /// <summary><c>Layer.Mask.RayCastCartoonMask</c> (dump.cs:912562) - the layers our bullets can hit.</summary>
     private const int BulletMask = unchecked((int)0xC0011801);
     private const float ScanTtl = 1.5f;
     private const int MaxPer = 6, MaxEntries = 96, MaxZones = 4096;

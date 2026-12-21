@@ -60,11 +60,13 @@ internal static class RunStats
 
     private static volatile string _damageText = "总伤害 0";
     private static volatile string _recycleText = "回收增益 0层";
+    private static volatile string _damageTextEn = "Total damage 0";
+    private static volatile string _recycleTextEn = "Recycle stacks 0";
     private static long _damage;                // published (Volatile) for the ASCII fallback
     private static int _layersPub;
 
-    public static string DamageText => _damageText;
-    public static string RecycleText => _recycleText;
+    public static string DamageText => UiLanguage.English ? _damageTextEn : _damageText;
+    public static string RecycleText => UiLanguage.English ? _recycleTextEn : _recycleText;
     public static long Damage => Volatile.Read(ref _damage);
     public static int Layers => Volatile.Read(ref _layersPub);
 
@@ -146,6 +148,7 @@ internal static class RunStats
         _shown = shown;
         Volatile.Write(ref _damage, shown);
         _damageText = "总伤害 " + DpsMeter.Cn(shown);
+        _damageTextEn = "Total damage " + UiLanguage.EnglishNumber(shown);
 
         if (now >= _nextSummary)
         {
@@ -213,6 +216,7 @@ internal static class RunStats
             _layerSid = sid;
             Volatile.Write(ref _layersPub, n);
             _recycleText = "回收增益 " + n.ToString(CultureInfo.InvariantCulture) + "层";
+            _recycleTextEn = "Recycle stacks " + n.ToString(CultureInfo.InvariantCulture);
         }
     }
 

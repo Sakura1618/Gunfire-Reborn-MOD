@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Numerics;
 using BepInEx.Configuration;
 using ImGuiNET;
+using static GRAssist.UiLanguage;
 
 namespace GRAssist;
 
@@ -57,13 +58,6 @@ internal static class ImGuiUi
         // 严格可见 (瞄准/目标选择). v0.21.1 removed 隔墙强度 / 隔墙路线.
         "跳过更新公告", "隔墙可见", "拾取", "吸取范围", "吸取距离", "严格可见", "杂项",
     };
-
-    /// <summary>
-    /// v0.8.0: the panel is CHINESE ONLY. T() returns the Chinese label whenever the CJK font is live (it is on
-    /// this install - IMGUI_FONT path='…NotoSerifSC-VF.ttf'), and falls back to the English string ONLY when the
-    /// CJK font failed to load (Chinese would render as tofu boxes then). The English argument is therefore a
-    /// fallback, never a second column - "禁止中英文混合排版".
-    /// </summary>
 
     /// <summary>
     /// v0.12.3: EVERY CJK character the panel, the ESP and the extra features can render, extracted from the UI
@@ -121,7 +115,7 @@ internal static class ImGuiUi
     private const string UiCharsV470 = "觉醒灵佑连接妖魂万象坠印玉怪奇梦境降任务益盾层落祸福秒读";
     // v0.48.0: 刷伤助手 - scroll / monster-relic ratings, the candidate box, 地上的秘卷, 自动丢弃, 测量自动分段, 刷伤状态栏
     private const string UiCharsV480 = "炸脉少携翻补刺至挨鞭尸利燃烧碎攻疫初九焰电腐建议凑将丢依但克败筑系怎遇";
-    public static readonly string UiChars = UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 +
+    public static readonly string UiChars = "中文" + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 +
         "。一三上下不与两严个中为主久么义之也了人仅他以件任优会传位住体何保修候值偏停像先光入全关其具内再写冲准几出击函分" +
         "切判别到制前力加动助匠区半单即原去参反发取变叠只可合名后向否启命响商器回因围固圈在坐垂基增备复多大失头始子字它完" +
         "定宝实宽小就屏属工差已带帧常幕平并库底度延开式弱弹强当录影径微心必志态性总恢意戏或才打扩扳护拉择持按挡换据掉排探" +
@@ -174,15 +168,10 @@ internal static class ImGuiUi
         // 出现 / 卡死 / 走游戏完整输入链 / 失焦 / 窗口 / 瞬间 / 锁在跳跃里 / 允许 / 没有效果).
         "暴狂五风险淘汰旧背容易狗稳现卡走链焦窗口瞬里允许没";
 
-    private static string T(string zh, string en) => ImGuiBackend.FontHasCjk ? zh : en;
-
-    // ---- v0.8.0 language accounting (the MENU_LANG proof line) ------------------------------
-    // Every rendered string is reported through Note() (UI labels/tooltips - these must contain NO ASCII
-    // letters) or NoteData() (user data that is Latin by nature: key names like LeftAlt, the version number,
-    // the raw diagnostic status block). The counters ACCUMULATE across the session and are logged (throttled)
-    // as pages are visited, so opening all seven tabs proves the whole panel (v0.24.0 added 暴力 as the first
-    // tab); `complete` marks the moment all seven pages have been rendered.
-    private static int _langLabels, _langAscii, _langData;
+    // Keep diagnostics for one language at a time. Key names, game data and the language
+    // switch itself can legitimately use another script.
+    private static string _loggedLanguage;
+    private static int _langLabels, _langWrong, _langData;
     private static long _langNextLog;
     private static bool _langComplete;
     private static readonly List<string> _langBad = new(8);
@@ -200,11 +189,7 @@ internal static class ImGuiUi
     }
 
     /// <summary>
-    /// v0.17.0: the SINGLE ASCII allowlist of the Chinese-only panel — the token "FOV" (视场角) in the aim
-    /// labels and tooltips. A string whose ASCII letters ALL sit inside a literal "FOV" token is counted as
-    /// data (<see cref="NoteData"/>) instead of a label, so the MENU_LANG ascii=0 proof stays true without
-    /// broadening the allowlist to arbitrary Latin text: any other ASCII letter still counts as a label and
-    /// shows up in the MENU_LANG bad= list.
+    /// FOV is the only English acronym in Chinese control labels.
     /// </summary>
     private static bool AsciiLettersOnlyInFov(string s)
     {
@@ -219,15 +204,21 @@ internal static class ImGuiUi
         return true;
     }
 
+    private static bool HasHan(string text)
+    {
+        foreach (char c in text) if (c >= '\u3400' && c <= '\u9fff') return true;
+        return false;
+    }
+
     private static void Note(string label)
     {
         if (string.IsNullOrEmpty(label)) return;
-        AuditLabel(label);   // v0.12.3: a CJK char outside the atlas set is logged, never silently a "?"
-        if (AsciiLettersOnlyInFov(label)) { _langData++; return; }   // v0.17.0: the FOV token is data, not a label
+        AuditLabel(label);
+        if (!English && AsciiLettersOnlyInFov(label)) { _langData++; return; }
         _langLabels++;
-        if (HasAsciiLetter(label))
+        if (English ? HasHan(label) : HasAsciiLetter(label))
         {
-            _langAscii++;
+            _langWrong++;
             if (_langBad.Count < 10) _langBad.Add(label);
         }
     }
@@ -243,7 +234,8 @@ internal static class ImGuiUi
         if (complete) _langComplete = true;
         if (!complete && now < _langNextLog) return;
         _langNextLog = now + 5000;
-        Plugin.Heartbeat("MENU_LANG", $"zh labels={_langLabels} ascii={_langAscii} data={_langData} " +
+        string diagnostic = English ? "cjk" : "ascii";
+        Plugin.Heartbeat("MENU_LANG", $"{Code} labels={_langLabels} {diagnostic}={_langWrong} data={_langData} " +
             $"pages={string.Join(",", _langPages)}{(_langComplete ? " complete" : "")}" +
             (_langBad.Count > 0 ? " bad='" + string.Join(" | ", _langBad) + "'" : ""));
     }
@@ -273,7 +265,7 @@ internal static class ImGuiUi
     /// (<see cref="FontGlyphs.Want"/>), so it renders correctly from the next rebuild on.</summary>
     private static void AuditLabel(string label) => FontGlyphs.Want(label);
 
-    /// <summary>v0.8.0: a section header (Chinese) that also feeds the language accounting.</summary>
+    /// <summary>v0.8.0: a section header that also feeds the language accounting.</summary>
     private static void Section(string text)
     {
         Note(text);
@@ -331,7 +323,12 @@ internal static class ImGuiUi
     /// <summary>v0.7.5 (item 3): a tooltip on the item that was just submitted.</summary>
     private static void Tip(string text)
     {
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(text);
+        if (!ImGui.IsItemHovered()) return;
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + UiScale.S(400f));
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
     }
 
     public static void PostAction(string action)
@@ -425,7 +422,7 @@ internal static class ImGuiUi
             ed.B = v; ed.Set = true;
         }
         // v0.7.5: the id comes from the config key - the old shared "##chk" id collided between rows/sections.
-        bool clicked = ImGui.Checkbox(label + "##" + Key(e), ref v);
+        bool clicked = ImGui.Checkbox(label + "###" + Key(e), ref v);
         if (tip != null) Tip(tip);   // v0.17.0: optional hover text (the FOV-range circle row)
         if (clicked)
         {
@@ -571,16 +568,21 @@ internal static class ImGuiUi
                 Plugin.Heartbeat("MENU_SYNC", $"{Key(e)}={cur} (widget idle; was {ed.S})");
             ed.S = cur; ed.Set = true;
         }
-        // v0.8.0: the combo renders the CHINESE display label, the config keeps the English token.
-        ImGui.SetNextItemWidth(CtlW);
+        // Localize only the preview and visible choices. opts holds the persisted values.
+        float width = CtlW;
+        if (display != null)
+            foreach (string choice in opts)
+                width = Math.Max(width, ImGui.CalcTextSize(Disp(opts, display, choice)).X + ImGui.GetFrameHeight() + UiScale.S(12f));
+        ImGui.SetNextItemWidth(width);
+        if (display != null) Note(Disp(opts, display, cur));
         if (ImGui.BeginCombo("##" + id, Disp(opts, display, cur)))
         {
             for (int i = 0; i < opts.Length; i++)
             {
                 bool sel = string.Equals(cur, opts[i], StringComparison.OrdinalIgnoreCase);
                 string text = Disp(opts, display, opts[i]);
-                Note(text);
-                if (ImGui.Selectable(text + "##" + id + i, sel))
+                if (display == null) NoteData(); else Note(text);
+                if (ImGui.Selectable(text + "###" + id + i, sel))
                 {
                     LogHit(id);
                     ed.S = opts[i]; ed.Dirty = true; ed.Set = true; ed.Frames = 0;
@@ -592,12 +594,20 @@ internal static class ImGuiUi
         }
     }
 
-    /// <summary>v0.8.0: the Chinese display text of a config token (falls back to the token itself).</summary>
+    /// <summary>Keyboard tokens are data. Camera mode tokens need friendly names in both languages.</summary>
     private static string Disp(string[] opts, string[] display, string token)
     {
         if (display == null) return token;
         for (int i = 0; i < opts.Length && i < display.Length; i++)
-            if (string.Equals(opts[i], token, StringComparison.OrdinalIgnoreCase)) return display[i];
+            if (string.Equals(opts[i], token, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!English) return display[i];
+                return opts[i] switch
+                {
+                    "FREE" => "Free", "FIXED" => "Fixed", "LION_FREE" => "Lion", "WIN_GOD" => "Invincible",
+                    "Weak" => "Weak spot", _ => opts[i],
+                };
+            }
         return token;
     }
 
@@ -626,10 +636,10 @@ internal static class ImGuiUi
         if (tip != null) Tip(tip);   // v0.24.0: optional hover text on the label (existing rows pass nothing)
         ImGui.SameLine();
         if (Plugin.Capturing == captureKey)
-            ImGui.TextUnformatted(T("请按任意键…(按退出键取消)", "press any key... (Esc cancels)"));
-        else if (ImGui.Button(T("点击绑定", "capture") + "##cap_" + captureKey))
+            ImGui.TextUnformatted(T("请按任意键…(按退出键取消)", "Press a key (Esc to cancel)"));
+        else if (ImGui.Button(T("点击绑定", "Rebind") + "###cap_" + captureKey))
             PostAction("capture:" + captureKey);
-        ComboRow(T("常用键", "common"), e, KeyboardOnly(captureKey) ? KeyOnlyOptions : BindOptions, "bind_" + captureKey);
+        ComboRow(T("常用键", "Presets"), e, KeyboardOnly(captureKey) ? KeyOnlyOptions : BindOptions, "bind_" + captureKey);
     }
 
     private static void ColorRow(string label, ConfigEntry<string> e, Vector3 fallback, string id)
@@ -709,7 +719,17 @@ internal static class ImGuiUi
             Plugin.Heartbeat("MENU_DRAW", $"first frame backend=imgui imgui={_imguiVersion} scale={s:F2} " +
                 $"font={(ImGuiBackend.FontHasCjk ? "cjk" : "latin")} raster={ImGuiBackend.RasterSize:F0}px " +
                 $"bb={ImGuiBackend.BbWidth}x{ImGuiBackend.BbHeight} frame={ImGuiBackend.FrameCount}");
-            Plugin.Heartbeat("MENU_PAGES", "pages=战斗,视觉,技能,杂项 lang=zh theme=StyleColorsDark(stock)");
+        }
+        if (_loggedLanguage != Code)
+        {
+            _loggedLanguage = Code;
+            _langLabels = _langWrong = _langData = 0;
+            _langNextLog = 0;
+            _langComplete = false;
+            _langBad.Clear();
+            _langPages.Clear();
+            string pages = T("战斗,视觉,技能,杂项", "Combat,Visuals,Skills,Misc");
+            Plugin.Heartbeat("MENU_PAGES", $"pages={pages} lang={Code} theme=StyleColorsDark(stock)");
         }
 
         ImGui.SetNextWindowPos(new Vector2(20f * s, 20f * s), ImGuiCond.FirstUseEver);
@@ -718,7 +738,7 @@ internal static class ImGuiUi
         // applied once in the native backend), so the previous SetNextWindowBgAlpha(0.94) override is gone.
 
         bool open = true;
-        if (!ImGui.Begin(T("辅助面板", "GRAssist") + "##graassist", ref open, ImGuiWindowFlags.NoCollapse))
+        if (!ImGui.Begin(T("辅助面板", "GRAssist") + "###graassist", ref open, ImGuiWindowFlags.NoCollapse))
         {
             ImGui.End();
             return;
@@ -732,20 +752,35 @@ internal static class ImGuiUi
         }
 
         // header: version + the menu key (key names are user data, not labels)
-        ImGui.TextUnformatted($"{T("版本", "version")} {BuildInfo.Version}    {T("菜单键", "menu key")}: {Settings.MenuKey.Value}");
+        ImGui.TextUnformatted($"{T("版本", "Version")} {BuildInfo.Version}    {T("菜单键", "Menu key")}: {Settings.MenuKey.Value}");
         NoteData();
+        // Show the destination language even if the reader cannot understand the current one.
+        string next = English ? "中文" : "English";
+        if (ImGuiBackend.FontHasCjk)
+        {
+            float width = ImGui.CalcTextSize(next).X + 2f * ImGui.GetStyle().FramePadding.X;
+            float x = ImGui.GetContentRegionAvail().X - width;
+            if (x > ImGui.GetItemRectSize().X + ImGui.GetStyle().ItemSpacing.X)
+                ImGui.SameLine(ImGui.GetCursorPosX() + x);
+            if (ImGui.SmallButton(next + "###language"))
+                PostSet(Settings.Language, English ? "zh" : "en");
+        }
+        else
+        {
+            ImGui.TextDisabled("English (Chinese font unavailable)");
+        }
         ImGui.Separator();
 
-        if (ImGui.BeginTabBar("页签##gra"))
+        if (ImGui.BeginTabBar("##gra_tabs"))
         {
             // v0.35.0: three pages (the user: 「GUI现在还是太复杂了，尽量做的简单一些」) - 战斗 (自动战斗 + the manual
             // switches), 视觉, 杂项. The v0.34.1 pages 暴力 / 瞄准 / 子弹 / 自动扳机 / 界面 / 调试 are folded in or gone.
-            if (ImGui.BeginTabItem(T("战斗", "Combat"))) { PageCombat(); ImGui.EndTabItem(); LogLang("战斗"); }
-            if (ImGui.BeginTabItem(T("视觉", "ESP"))) { PageEsp(); ImGui.EndTabItem(); LogLang("视觉"); }
+            if (ImGui.BeginTabItem(T("战斗###combat", "Combat###combat"))) { PageCombat(); ImGui.EndTabItem(); LogLang(T("战斗", "Combat")); }
+            if (ImGui.BeginTabItem(T("视觉###visuals", "Visuals###visuals"))) { PageEsp(); ImGui.EndTabItem(); LogLang(T("视觉", "Visuals")); }
             // v0.42.0: 技能 - its own page because every hero / 魂坠 needs its own adapter row (the user: 「这个作为GUI中新的总分类，
             // 因为后面补充适配需要挺大的篇幅」).
-            if (ImGui.BeginTabItem(T("技能", "Skills"))) { PageSkill(); ImGui.EndTabItem(); LogLang("技能"); }
-            if (ImGui.BeginTabItem(T("杂项", "Misc"))) { PageMisc(); ImGui.EndTabItem(); LogLang("杂项"); }
+            if (ImGui.BeginTabItem(T("技能###skills", "Skills###skills"))) { PageSkill(); ImGui.EndTabItem(); LogLang(T("技能", "Skills")); }
+            if (ImGui.BeginTabItem(T("杂项###misc", "Misc###misc"))) { PageMisc(); ImGui.EndTabItem(); LogLang(T("杂项", "Misc")); }
             ImGui.EndTabBar();
         }
 
@@ -755,7 +790,11 @@ internal static class ImGuiUi
     /// <summary>v0.8.0: a 2/3-column grid so related settings share a row (the panel is much shorter now).</summary>
     private static bool Grid(string id, int cols)
     {
-        return ImGui.BeginTable("g_" + id, cols, ImGuiTableFlags.SizingFixedFit);
+        // English labels need more room, especially for key modes and drop categories.
+        float available = ImGui.GetContentRegionAvail().X;
+        if (available < UiScale.S(510f)) cols = 1;
+        else if (English && available < UiScale.S(780f)) cols = Math.Min(cols, 2);
+        return ImGui.BeginTable("g_" + id + cols, cols, ImGuiTableFlags.SizingFixedFit);
     }
 
     // ------------------------------------------------------------------ 战斗 (v0.35.0)
@@ -774,32 +813,32 @@ internal static class ImGuiUi
     private static void PageCombat()
     {
         bool auto = Eff.Auto;
-        Section(T("自动战斗", "auto combat"));
+        Section(T("自动战斗", "Auto combat"));
         if (Grid("cb_a", 2))
         {
-            ImGui.TableNextColumn(); Check(T("总开关", "master"), Settings.Enabled,
-                T("关闭后所有功能停止，改过的游戏状态全部还原。", "off = every feature stops and every game state we changed is restored."));
-            ImGui.TableNextColumn(); Check(T("自动战斗", "auto combat"), Settings.AutoCombat,
+            ImGui.TableNextColumn(); Check(T("总开关", "Enable mod"), Settings.Enabled,
+                T("关闭后所有功能停止，改过的游戏状态全部还原。", "Turn off all features and restore the game values changed by the mod."));
+            ImGui.TableNextColumn(); Check(T("自动战斗", "Auto combat"), Settings.AutoCombat,
                 T("只需控制视角和移动：模组自己选目标、自己开火，无扩散、无后坐力、静默自瞄、子弹追踪、弹道预判、屏蔽武器吸附一起生效；被墙或盾牌挡住、打不到的目标不开火。关掉后各开关回到你自己的设置。默认关闭。",
-                  "you only steer and move: the mod picks the target and fires, with no spread, no recoil, silent aim, bullet tracking, lead and no weapon snap; a target behind a wall or a shield is not fired at. off = every switch is back to your own setting. default off."));
+                  "You control movement and the camera. The mod selects targets and shoots when it has a clear shot. It enables silent aim, tracking and lead, removes recoil and spread, and blocks weapon snap. Turn this off to use your own settings again."));
             ImGui.EndTable();
         }
-        BindRow(T("切换键", "toggle key"), Settings.AutoCombatKey, "auto",
-            T("游戏中按这个键开关自动战斗（只能是键盘键）。", "press this key in game to switch auto combat on/off (keyboard keys only)."));
+        BindRow(T("切换键", "Toggle key"), Settings.AutoCombatKey, "auto",
+            T("游戏中按这个键开关自动战斗（只能是键盘键）。", "Press this keyboard key in game to toggle auto combat."));
 
-        Section(T("拉枪", "pull"));
+        Section(T("拉枪", "Aim assist"));
         if (Grid("cb_p", 3))
         {
-            ImGui.TableNextColumn(); Check(T("拉枪开关", "camera pull"), Settings.AimEnable,
-                T("按住绑定键时把准星拉向目标。自动战斗不拉镜头，镜头始终由你控制。", "while the bind is held the crosshair is pulled onto the target. auto combat never moves the camera."));
-            ImGui.TableNextColumn(); ComboRow(T("锁定模式", "lock"), Settings.AimLockMode, new[] { "Soft", "Hard" }, "aim_lock", new[] { "软锁", "强锁" });
-            ImGui.TableNextColumn(); SlideI(T("强度", "strength"), Settings.AimStrength, 0, 100, "aim_strength", "%d %%");
+            ImGui.TableNextColumn(); Check(T("拉枪开关", "Camera pull"), Settings.AimEnable,
+                T("按住绑定键时把准星拉向目标。自动战斗不拉镜头，镜头始终由你控制。", "Hold the bound key to move the crosshair toward the target. Auto combat leaves the camera under your control."));
+            ImGui.TableNextColumn(); ComboRow(T("锁定模式", "Lock mode"), Settings.AimLockMode, new[] { "Soft", "Hard" }, "aim_lock", new[] { "软锁", "强锁" });
+            ImGui.TableNextColumn(); SlideI(T("强度", "Strength"), Settings.AimStrength, 0, 100, "aim_strength", "%d %%");
             ImGui.EndTable();
         }
-        BindRow(T("绑定", "bind"), Settings.AimBind, "aim");
+        BindRow(T("绑定", "Aim key"), Settings.AimBind, "aim");
         if (Grid("cb_p2", 1))
         {
-            ImGui.TableNextColumn(); ComboRow(T("触发方式", "trigger"), Settings.AimTriggerMode, new[] { "Hold", "Toggle" }, "aim_trigger", new[] { "按住", "切换" });
+            ImGui.TableNextColumn(); ComboRow(T("触发方式", "Key mode"), Settings.AimTriggerMode, new[] { "Hold", "Toggle" }, "aim_trigger", new[] { "按住", "切换" });
             ImGui.EndTable();
         }
 
@@ -809,21 +848,21 @@ internal static class ImGuiUi
         finally { ImGui.EndDisabled(); }   // never leave the disabled stack unbalanced
         if (auto)
         {
-            string note = T("自动战斗开启中：灰色的开关由模组接管。", "auto combat is on: the greyed switches are run by the mod.");
+            string note = T("自动战斗开启中：灰色的开关由模组接管。", "Auto combat controls the grayed-out settings.");
             Note(note);
-            ImGui.TextUnformatted(note);
+            ImGui.TextWrapped(note);
         }
 
-        Section(T("目标", "target"));
+        Section(T("目标", "Target selection"));
         if (Grid("cb_t", 2))
         {
-            ImGui.TableNextColumn(); ComboRow(T("击打部位", "hitbox"), Settings.AimHitbox, new[] { "Auto", "Weak", "Body" }, "aim_hitbox", new[] { "自动", "弱点", "身体" },
+            ImGui.TableNextColumn(); ComboRow(T("击打部位", "Aim point"), Settings.AimHitbox, new[] { "Auto", "Weak", "Body" }, "aim_hitbox", new[] { "自动", "弱点", "身体" },
                 T("自动 = 子弹打得到弱点就打弱点（按游戏自己的弱点判定），被挡住时打身体；盾牌后的部位不打。" +
                   "弱点 = 总是打弱点；没有弱点的怪（例如很小的一刀怪）打身体中心。身体 = 打身体中心。",
-                  "auto = the weak spot when a shot can reach it (the game's own weak-spot colliders), else the body; nothing behind a shield. " +
-                  "weak = always the weak spot; a monster without one (e.g. the tiny one-hit critters) is aimed at its body centre. body = the body centre."));
-            ImGui.TableNextColumn(); SlideF(T("最大距离", "range"), Settings.AimMaxRange, 5f, 300f, "aim_range", "%.0f 米",
-                T("超过这个距离的敌人不会被选为目标。", "enemies beyond this distance are never selected."));
+                  "Auto aims at an exposed weak spot, then the body. It avoids shielded areas. " +
+                  "Weak prioritizes weak spots and uses the center of the body for enemies without one. Body always aims at the center."));
+            ImGui.TableNextColumn(); SlideF(T("最大距离", "Max range"), Settings.AimMaxRange, 5f, 300f, "aim_range", T("%.0f 米", "%.0f m"),
+                T("超过这个距离的敌人不会被选为目标。", "Ignore enemies beyond this distance."));
             ImGui.EndTable();
         }
         LogRects("master");   // keeps the harness's widget-rect calibration alive (MENU_RECTS)
@@ -832,34 +871,34 @@ internal static class ImGuiUi
     /// <summary>v0.35.0: the 战斗 rows 自动战斗 takes over (drawn inside BeginDisabled while it is on).</summary>
     private static void DisabledWhileAuto()
     {
-        Section(T("自动扳机", "auto fire"));
+        Section(T("自动扳机", "Auto fire"));
         if (Grid("cb_f", 2))
         {
-            ImGui.TableNextColumn(); Check(T("扳机开关", "auto fire"), Settings.AutoFireEnable,
-                T("按住（或切换开启）绑定键时，子弹能打到目标就自动开火；自己选目标，不必按瞄准键。", "while the bind is held (or latched) the trigger fires whenever the shot can land; picks its own target."));
-            ImGui.TableNextColumn(); ComboRow(T("触发方式", "trigger"), Settings.AutoFireTriggerMode, new[] { "Hold", "Toggle" }, "af_trigger", new[] { "按住", "切换" });
-            ImGui.TableNextColumn(); Check(T("双持两枪齐射", "dual wield: both guns"), Settings.AutoFireDualWield,
+            ImGui.TableNextColumn(); Check(T("扳机开关", "Auto fire"), Settings.AutoFireEnable,
+                T("按住（或切换开启）绑定键时，子弹能打到目标就自动开火；自己选目标，不必按瞄准键。", "While active, the trigger selects a target and fires when a shot can land. The aim key is optional."));
+            ImGui.TableNextColumn(); ComboRow(T("触发方式", "Key mode"), Settings.AutoFireTriggerMode, new[] { "Hold", "Toggle" }, "af_trigger", new[] { "按住", "切换" });
+            ImGui.TableNextColumn(); Check(T("双持两枪齐射", "Fire both guns"), Settings.AutoFireDualWield,
                 T("獒乌「精英双持」时，开火键和武器技能键各开一把枪。打开后扳机开火时同时按住右键，两把枪一起打；游戏里的「双持开火模式」选默认或反转都一样。双持结束立即松开右键；你自己按着右键时不再代按。",
-                  "while 獒乌 dual wields, fire and weapon-skill each fire one gun. On: the trigger also holds the right button so both guns fire, in either 双持开火模式. Released the moment the dual wield ends; never pressed over your own right button."));
+                  "During Ao Bai's Dual-Wield, auto fire holds the right mouse button to shoot both guns in either firing mode. It releases the button when Dual-Wield ends and respects manual input."));
             ImGui.EndTable();
         }
-        BindRow(T("绑定", "bind"), Settings.AutoFireBind, "autofire");
+        BindRow(T("绑定", "Fire key"), Settings.AutoFireBind, "autofire");
 
-        Section(T("子弹", "shots"));
+        Section(T("子弹", "Shots"));
         if (Grid("cb_s", 3))
         {
-            ImGui.TableNextColumn(); Check(T("静默自瞄", "silent aim"), Settings.SilentAim,
-                T("不动镜头，子弹直接打向目标。", "the shot goes to the target, the camera never moves."));
-            ImGui.TableNextColumn(); Check(T("子弹追踪", "bullet tracking"), Settings.BulletTracking,
-                T("打出去的子弹会追着目标飞。", "fired bullets home in on the target."));
-            ImGui.TableNextColumn(); Check(T("弹道预判", "predictive lead"), Settings.AimPredictLead,
-                T("按目标的移动打提前量。", "leads a moving target."));
-            ImGui.TableNextColumn(); Check(T("无后坐力", "no recoil"), Settings.RecoilOff,
-                T("开枪时镜头不再上跳。默认开启。", "no camera kick when firing. default on."));
-            ImGui.TableNextColumn(); Check(T("无扩散", "no spread"), Settings.SpreadOff,
-                T("子弹沿准星中心飞出。默认开启。", "bullets fly along the crosshair centre. default on."));
-            ImGui.TableNextColumn(); Check(T("屏蔽武器吸附", "no weapon snap"), Settings.AimNoAdsSnap,
-                T("「追猎」等武器的右键吸附（三档）不再拽动镜头，右键其它功能照常。", "weapons such as 追猎 no longer pull the camera with their right-button tiers; every other right-button function still works."));
+            ImGui.TableNextColumn(); Check(T("静默自瞄", "Silent aim"), Settings.SilentAim,
+                T("不动镜头，子弹直接打向目标。", "Direct shots toward the target without moving the camera."));
+            ImGui.TableNextColumn(); Check(T("子弹追踪", "Bullet tracking"), Settings.BulletTracking,
+                T("打出去的子弹会追着目标飞。", "Projectiles home in on the target after firing."));
+            ImGui.TableNextColumn(); Check(T("弹道预判", "Lead targets"), Settings.AimPredictLead,
+                T("按目标的移动打提前量。", "Aim ahead of moving targets."));
+            ImGui.TableNextColumn(); Check(T("无后坐力", "No recoil"), Settings.RecoilOff,
+                T("开枪时镜头不再上跳。默认开启。", "Remove camera kick when firing. Enabled by default."));
+            ImGui.TableNextColumn(); Check(T("无扩散", "No spread"), Settings.SpreadOff,
+                T("子弹沿准星中心飞出。默认开启。", "Fire along the center of the crosshair. Enabled by default."));
+            ImGui.TableNextColumn(); Check(T("屏蔽武器吸附", "Block aim snap"), Settings.AimNoAdsSnap,
+                T("「追猎」等武器的右键吸附（三档）不再拽动镜头，右键其它功能照常。", "Prevent weapon skills from pulling the camera toward an enemy. Other right-click actions still work."));
             ImGui.EndTable();
         }
     }
@@ -871,7 +910,7 @@ internal static class ImGuiUi
         string label = T(zh, en);
         Note(label);
         if (tipZh != null) Note(T(tipZh, tipEn));
-        bool hit = ImGui.Button(label + "##" + id, new Vector2(UiScale.S(width), 0f));
+        bool hit = ImGui.Button(label + "###" + id, new Vector2(UiScale.S(width), 0f));
         if (tipZh != null) Tip(T(tipZh, tipEn));
         return hit;
     }
@@ -881,100 +920,100 @@ internal static class ImGuiUi
     {
         string label = T(zh, en);
         Note(label);
-        return ImGui.CollapsingHeader(label + "##fold_" + en);
+        return ImGui.CollapsingHeader(label + "###fold_" + en);
     }
 
     // ------------------------------------------------------------------ 视觉 (v0.35.0)
 
     private static void PageEsp()
     {
-        Section(T("透视", "ESP"));
+        Section(T("透视", "ESP overlay"));
         if (Grid("esp_a", 4))
         {
-            ImGui.TableNextColumn(); Check(T("透视开关", "esp enabled"), Settings.EspEnable);
-            ImGui.TableNextColumn(); Check(T("敌人", "enemies"), Settings.EspEnemies);
-            ImGui.TableNextColumn(); Check(T("宝箱", "chests"), Settings.EspChests);
-            ImGui.TableNextColumn(); Check(T("掉落", "drops"), Settings.EspDrops);
-            ImGui.TableNextColumn(); Check(T("传送门", "portals"), Settings.EspPortals);
-            ImGui.TableNextColumn(); Check(T("人物单位", "npcs"), Settings.EspNpcs,
-                T("商人、工匠、灵佑使等可交互人物；交互过的会隐藏。", "merchants, craftsmen and other interactive NPCs; a used one is hidden."));
-            ImGui.TableNextColumn(); Check(T("金库", "vault"), Settings.EspVault);
-            ImGui.TableNextColumn(); Check(T("其他", "other"), Settings.EspOther);
+            ImGui.TableNextColumn(); Check(T("透视开关", "Enable ESP"), Settings.EspEnable);
+            ImGui.TableNextColumn(); Check(T("敌人", "Enemies"), Settings.EspEnemies);
+            ImGui.TableNextColumn(); Check(T("宝箱", "Chests"), Settings.EspChests);
+            ImGui.TableNextColumn(); Check(T("掉落", "Drops"), Settings.EspDrops);
+            ImGui.TableNextColumn(); Check(T("传送门", "Portals"), Settings.EspPortals);
+            ImGui.TableNextColumn(); Check(T("人物单位", "NPCs"), Settings.EspNpcs,
+                T("商人、工匠、灵佑使等可交互人物；交互过的会隐藏。", "Show interactive NPCs such as peddlers and craftsmen. Hide them after use."));
+            ImGui.TableNextColumn(); Check(T("金库", "Vaults"), Settings.EspVault);
+            ImGui.TableNextColumn(); Check(T("其他", "Other"), Settings.EspOther);
             ImGui.EndTable();
         }
         if (Grid("esp_b", 2))
         {
-            ImGui.TableNextColumn(); Check(T("过滤开过的宝箱", "filter opened chests"), Settings.EspFilterOpenedChests);
-            ImGui.TableNextColumn(); Check(T("掉落物显示真实名称", "real drop names"), Settings.EspDropItemNames);
+            ImGui.TableNextColumn(); Check(T("过滤开过的宝箱", "Hide opened chests"), Settings.EspFilterOpenedChests);
+            ImGui.TableNextColumn(); Check(T("掉落物显示真实名称", "Show item names"), Settings.EspDropItemNames);
             ImGui.EndTable();
         }
         // v0.23.0: 掉落分类 - the 12 per-group sub-toggles of 掉落 (the master row above stays the kill switch).
-        if (Fold("掉落分类", "drop groups") && Grid("esp_dg", 4))
+        if (Fold("掉落分类", "Drop groups") && Grid("esp_dg", 4))
         {
-            ImGui.TableNextColumn(); Check(T("武器", "weapons"), Settings.DropWeapons);
-            ImGui.TableNextColumn(); Check(T("弹药", "ammo"), Settings.DropAmmo);
-            ImGui.TableNextColumn(); Check(T("手雷/投掷", "throwables"), Settings.DropThrowables);
-            ImGui.TableNextColumn(); Check(T("药品/食物", "consumables"), Settings.DropConsumables);
-            ImGui.TableNextColumn(); Check(T("金币/精魄", "currency"), Settings.DropCurrency);
-            ImGui.TableNextColumn(); Check(T("秘卷/遗物", "relics"), Settings.DropRelics);
-            ImGui.TableNextColumn(); Check(T("钥匙/任务", "keys"), Settings.DropKeys);
-            ImGui.TableNextColumn(); Check(T("图纸/材料", "materials"), Settings.DropMaterials);
-            ImGui.TableNextColumn(); Check(T("赛季物品", "season"), Settings.DropSeason);
-            ImGui.TableNextColumn(); Check(T("复活", "revive"), Settings.DropRevive);
-            ImGui.TableNextColumn(); Check(T("宝藏/特殊", "special"), Settings.DropSpecial);
-            ImGui.TableNextColumn(); Check(T("未知掉落", "unknown"), Settings.DropUnknown);
+            ImGui.TableNextColumn(); Check(T("武器", "Weapons"), Settings.DropWeapons);
+            ImGui.TableNextColumn(); Check(T("弹药", "Ammo"), Settings.DropAmmo);
+            ImGui.TableNextColumn(); Check(T("手雷/投掷", "Throwables"), Settings.DropThrowables);
+            ImGui.TableNextColumn(); Check(T("药品/食物", "Consumables"), Settings.DropConsumables);
+            ImGui.TableNextColumn(); Check(T("金币/精魄", "Currency"), Settings.DropCurrency);
+            ImGui.TableNextColumn(); Check(T("秘卷/遗物", "Scrolls"), Settings.DropRelics);
+            ImGui.TableNextColumn(); Check(T("钥匙/任务", "Keys"), Settings.DropKeys);
+            ImGui.TableNextColumn(); Check(T("图纸/材料", "Materials"), Settings.DropMaterials);
+            ImGui.TableNextColumn(); Check(T("赛季物品", "Season items"), Settings.DropSeason);
+            ImGui.TableNextColumn(); Check(T("复活", "Revive"), Settings.DropRevive);
+            ImGui.TableNextColumn(); Check(T("宝藏/特殊", "Special"), Settings.DropSpecial);
+            ImGui.TableNextColumn(); Check(T("未知掉落", "Unknown"), Settings.DropUnknown);
             ImGui.EndTable();
         }
-        if (Fold("显示样式", "draw style") && Grid("esp_st", 4))
+        if (Fold("显示样式", "Display style") && Grid("esp_st", 4))
         {
-            ImGui.TableNextColumn(); Check(T("敌人方框", "enemy boxes"), Settings.EspEnemyBoxes);
-            ImGui.TableNextColumn(); Check(T("敌人文字", "enemy labels"), Settings.EspEnemyLabels);
-            ImGui.TableNextColumn(); Check(T("敌人连线", "enemy lines"), Settings.EspEnemyLines);
-            ImGui.TableNextColumn(); Check(T("敌人距离", "enemy distance"), Settings.EspEnemyDistance);
-            ImGui.TableNextColumn(); Check(T("物品方框", "item boxes"), Settings.EspItemBoxes);
-            ImGui.TableNextColumn(); Check(T("物品文字", "item labels"), Settings.EspItemLabels);
-            ImGui.TableNextColumn(); Check(T("物品连线", "item lines"), Settings.EspItemLines);
-            ImGui.TableNextColumn(); Check(T("物品距离", "item distance"), Settings.EspItemDistance);
+            ImGui.TableNextColumn(); Check(T("敌人方框", "Enemy boxes"), Settings.EspEnemyBoxes);
+            ImGui.TableNextColumn(); Check(T("敌人文字", "Enemy labels"), Settings.EspEnemyLabels);
+            ImGui.TableNextColumn(); Check(T("敌人连线", "Enemy lines"), Settings.EspEnemyLines);
+            ImGui.TableNextColumn(); Check(T("敌人距离", "Enemy distance"), Settings.EspEnemyDistance);
+            ImGui.TableNextColumn(); Check(T("物品方框", "Item boxes"), Settings.EspItemBoxes);
+            ImGui.TableNextColumn(); Check(T("物品文字", "Item labels"), Settings.EspItemLabels);
+            ImGui.TableNextColumn(); Check(T("物品连线", "Item lines"), Settings.EspItemLines);
+            ImGui.TableNextColumn(); Check(T("物品距离", "Item distance"), Settings.EspItemDistance);
             ImGui.EndTable();
         }
 
-        Section(T("描边与骨骼", "outline and skeleton"));
+        Section(T("描边与骨骼", "Outline and skeleton"));
         if (Grid("esp_o", 3))
         {
-            ImGui.TableNextColumn(); Check(T("描边开关", "outline"), Settings.OutlineEnable);
-            ImGui.TableNextColumn(); Check(T("隔墙可见", "through walls"), Settings.OutlineThroughWalls);
-            ImGui.TableNextColumn(); Check(T("骨骼开关", "skeleton"), Settings.SkeletonEnable);
+            ImGui.TableNextColumn(); Check(T("描边开关", "Outline"), Settings.OutlineEnable);
+            ImGui.TableNextColumn(); Check(T("隔墙可见", "Through walls"), Settings.OutlineThroughWalls);
+            ImGui.TableNextColumn(); Check(T("骨骼开关", "Skeleton"), Settings.SkeletonEnable);
             ImGui.EndTable();
         }
 
-        Section(T("视角", "view"));
+        Section(T("视角", "View"));
         if (Grid("esp_v", 3))
         {
-            ImGui.TableNextColumn(); Check(T("第三人称开关", "third person"), Settings.TpsEnable);
-            ImGui.TableNextColumn(); ComboRow(T("第三人称模式", "tps mode"), Settings.TpsMode,
+            ImGui.TableNextColumn(); Check(T("第三人称开关", "Third person"), Settings.TpsEnable);
+            ImGui.TableNextColumn(); ComboRow(T("第三人称模式", "Camera"), Settings.TpsMode,
                 new[] { "FREE", "FIXED", "LION_FREE", "WIN_GOD" }, "tps_mode",
                 new[] { "自由视角", "固定视角", "狮子自由", "无敌视角" });
-            ImGui.TableNextColumn(); Check(T("视野开关", "custom fov"), Settings.FovEnable);
+            ImGui.TableNextColumn(); Check(T("视野开关", "Custom FOV"), Settings.FovEnable);
             ImGui.EndTable();
         }
         if (Grid("esp_v2", 1))
         {
-            ImGui.TableNextColumn(); SlideF(T("视野角度", "fov"), Settings.FovValue, 60f, 140f, "fov_value", "%.0f 度",
-                T("开镜时游戏自身的缩放优先。", "the game's own ADS zoom wins while scoped."));
+            ImGui.TableNextColumn(); SlideF(T("视野角度", "FOV"), Settings.FovValue, 60f, 140f, "fov_value", T("%.0f 度", "%.0f deg"),
+                T("开镜时游戏自身的缩放优先。", "The game's zoom takes priority while aiming down sights."));
             ImGui.EndTable();
         }
 
-        if (Fold("颜色", "colours") && Grid("esp_c", 3))
+        if (Fold("颜色", "Colors") && Grid("esp_c", 3))
         {
-            ImGui.TableNextColumn(); ColorRow(T("敌人", "enemy"), Settings.ColEnemy, new Vector3(1f, 0.23f, 0.19f), "col_enemy");
-            ImGui.TableNextColumn(); ColorRow(T("宝箱", "chest"), Settings.ColChest, new Vector3(1f, 0.84f, 0f), "col_chest");
-            ImGui.TableNextColumn(); ColorRow(T("掉落", "drop"), Settings.ColDrop, new Vector3(1f, 1f, 1f), "col_drop");
-            ImGui.TableNextColumn(); ColorRow(T("传送门", "portal"), Settings.ColPortal, new Vector3(1f, 0f, 1f), "col_portal");
-            ImGui.TableNextColumn(); ColorRow(T("人物", "npc"), Settings.ColNpc, new Vector3(1f, 0.41f, 0.71f), "col_npc");
-            ImGui.TableNextColumn(); ColorRow(T("金库", "vault"), Settings.ColVault, new Vector3(1f, 0.65f, 0f), "col_vault");
-            ImGui.TableNextColumn(); ColorRow(T("其他", "other"), Settings.ColOther, new Vector3(0.5f, 0.5f, 0.5f), "col_other");
-            ImGui.TableNextColumn(); ColorRow(T("描边", "outline"), Settings.ColOutline, new Vector3(1f, 0.23f, 0.19f), "col_outline");
-            ImGui.TableNextColumn(); ColorRow(T("骨骼", "skeleton"), Settings.ColSkeleton, new Vector3(0f, 0.9f, 1f), "col_skeleton");
+            ImGui.TableNextColumn(); ColorRow(T("敌人", "Enemy"), Settings.ColEnemy, new Vector3(1f, 0.23f, 0.19f), "col_enemy");
+            ImGui.TableNextColumn(); ColorRow(T("宝箱", "Chest"), Settings.ColChest, new Vector3(1f, 0.84f, 0f), "col_chest");
+            ImGui.TableNextColumn(); ColorRow(T("掉落", "Drop"), Settings.ColDrop, new Vector3(1f, 1f, 1f), "col_drop");
+            ImGui.TableNextColumn(); ColorRow(T("传送门", "Portal"), Settings.ColPortal, new Vector3(1f, 0f, 1f), "col_portal");
+            ImGui.TableNextColumn(); ColorRow(T("人物", "NPC"), Settings.ColNpc, new Vector3(1f, 0.41f, 0.71f), "col_npc");
+            ImGui.TableNextColumn(); ColorRow(T("金库", "Vault"), Settings.ColVault, new Vector3(1f, 0.65f, 0f), "col_vault");
+            ImGui.TableNextColumn(); ColorRow(T("其他", "Other"), Settings.ColOther, new Vector3(0.5f, 0.5f, 0.5f), "col_other");
+            ImGui.TableNextColumn(); ColorRow(T("描边", "Outline"), Settings.ColOutline, new Vector3(1f, 0.23f, 0.19f), "col_outline");
+            ImGui.TableNextColumn(); ColorRow(T("骨骼", "Skeleton"), Settings.ColSkeleton, new Vector3(0f, 0.9f, 1f), "col_skeleton");
             ImGui.EndTable();
         }
     }
@@ -988,40 +1027,40 @@ internal static class ImGuiUi
     /// </summary>
     private static void PageSkill()
     {
-        Section(T("自动技能", "auto skills"));
+        Section(T("自动技能", "Auto skills"));
         if (Grid("sk_a", 2))
         {
-            ImGui.TableNextColumn(); Check(T("自动技能开关", "auto skills"), Settings.AutoSkillEnabled,
+            ImGui.TableNextColumn(); Check(T("自动技能开关", "Auto skills"), Settings.AutoSkillEnabled,
                 T("战斗中，已适配的技能一能放就由模组替你放；没适配的技能不碰。施放走游戏自己的按键入口，放之前先按游戏自己的条件判断（冷却、能量、武器、禁用），所以不会刷「冷却中」「能量不足」之类的提示。暂停、切出游戏、过场、打开面板或商店、死亡时不放。默认关闭。",
-                  "in combat, every adapted skill is cast by the mod as soon as it can be; skills that are not adapted are left alone. Casts go through the game's own key entry points after the game's own checks (cooldown, energy, weapons, forbidden), so no 冷却中 / 能量不足 toasts. Never while paused, alt-tabbed, in a cutscene, with a panel or shop open, or dead. default off."));
-            ImGui.TableNextColumn(); SlideF(T("战斗判定距离", "combat range"), Settings.AutoSkillCombatRange, 0f, 150f, "sk_range", "%.0f 米",
+                  "Cast supported skills in combat when cooldown, energy and weapon requirements are met. Pauses when the game loses focus, during cutscenes, while a menu or shop is open, when paused or when dead. Off by default."));
+            ImGui.TableNextColumn(); SlideF(T("战斗判定距离", "Combat radius"), Settings.AutoSkillCombatRange, 0f, 150f, "sk_range", T("%.0f 米", "%.0f m"),
                 T("这个距离内有活着的怪就算战斗中（怪物列表取自游戏自己的「战斗中」判定）。0 = 本关只要有活着的怪就算。",
-                  "the fight is on while a live monster is this close (the game's own fighting list). 0 = any live monster of the level."));
+                  "Combat starts when a living enemy is within range. Set this to 0 to count any living enemy in the level."));
             ImGui.EndTable();
         }
 
         // no Latin key letters in the labels / tips: MENU_LANG ascii=0 (the keys are named by their game titles)
-        Section(T("英雄技能（主要技能键）", "hero skills (E)"));
+        Section(T("英雄技能（主要技能键）", "Primary skill"));
         if (Grid("sk_e", 2))
         {
-            ImGui.TableNextColumn(); Check(T("獒乌·精英双持", "Ao Wu: dual wield"), Settings.AutoSkillAoWuDualWield,
+            ImGui.TableNextColumn(); Check(T("獒乌·精英双持", "Ao Bai - Dual-Wield"), Settings.AutoSkillAoWuDualWield,
                 T("战斗中、不在双持时，精英双持一好就替你放。冷却没好、两个武器槽没都装枪、当前武器不能双持、技能被禁用时不放；放了 2 秒还没进入双持就停 8 秒再试。双持中两把枪一起开火见「战斗」页的「双持两枪齐射」。",
-                  "in combat and not dual wielding, the dual wield is cast for you as soon as it is ready. Not while it cools down, with an empty weapon slot, with a weapon that cannot be dual held, or while the skill is forbidden; no dual wield 2 s after a cast = 8 s pause. Firing both guns: 双持两枪齐射 on the 战斗 page."));
+                  "Activate Dual-Wield in combat when ready and both weapons are eligible. If it fails to start within 2 seconds, wait 8 seconds before retrying. Use Fire both guns on the Combat tab to shoot both weapons."));
             ImGui.EndTable();
         }
 
-        Section(T("魂坠技能（魂坠键）", "soul pendant (G)"));
+        Section(T("魂坠技能（魂坠键）", "Soul Pendant"));
         if (Grid("sk_g", 2))
         {
-            ImGui.TableNextColumn(); Check(T("陆吾护盾", "Lu Wu shield"), Settings.AutoSkillLuWuShield,
+            ImGui.TableNextColumn(); Check(T("陆吾护盾", "Lu Wu's Shield"), Settings.AutoSkillLuWuShield,
                 T("战斗中能量一够就放（每次消耗 30 点），能量回得快时会接连放好几次叠加护盾。冷却中、能量不足、被禁用时不放。装了「无法主动施放、进入战斗后自动施放」的魂玉时交给游戏自己放。不模拟按键（游戏里这个键还会触发套装技能和秘器回收），只调用其中魂坠那一部分。",
-                  "in combat, cast whenever the energy covers it (30 per cast); fast energy means several casts in a row and the shields stack. Not while cooling down, short of energy or forbidden. With the gem that makes the game auto-cast it, the game does it. The G key itself is not pressed (it also fires the suit skill and the 秘器 recycle) - only its 魂坠 part is called."));
+                  "Cast the shield in combat when ready. Each cast costs 30 energy and stacks with previous shields. If a gem handles automatic casting, the game takes over. Other actions bound to the same key stay untouched."));
             ImGui.EndTable();
         }
 
-        string note = T("其它英雄和魂坠还没有适配，不会自动释放。", "other heroes and soul pendants are not adapted yet and are never cast.");
+        string note = T("其它英雄和魂坠还没有适配，不会自动释放。", "Other heroes and pendants require manual activation.");
         Note(note);
-        ImGui.TextUnformatted(note);
+        ImGui.TextWrapped(note);
     }
 
     // ------------------------------------------------------------------ 杂项 (v0.35.0)
@@ -1030,165 +1069,165 @@ internal static class ImGuiUi
     /// 界面 page). The old 调试 page is gone with its live status block; 恢复原始数值 stays.</summary>
     private static void PageMisc()
     {
-        Section(T("连跳", "bhop"));
+        Section(T("连跳", "Bunny hop"));
         if (Grid("misc_b", 2))
         {
-            ImGui.TableNextColumn(); Check(T("连跳开关", "bhop"), Settings.BhopEnabled,
-                T("落地即自动跳；失焦、暂停、换关、死亡或菜单打开时立即松开。", "jumps on landing; released on focus loss, pause, level change, death or menu open."));
-            ImGui.TableNextColumn(); ComboRow(T("连跳模式", "bhop mode"), Settings.BhopMode,
+            ImGui.TableNextColumn(); Check(T("连跳开关", "Jump on landing"), Settings.BhopEnabled,
+                T("落地即自动跳；失焦、暂停、换关、死亡或菜单打开时立即松开。", "Jump as soon as you land. Stops on focus loss, pause, level change, death or opening the menu."));
+            ImGui.TableNextColumn(); ComboRow(T("连跳模式", "Key mode"), Settings.BhopMode,
                 new[] { "Always", "Hold", "Toggle" }, "rage_bhopmode", new[] { "始终", "按住", "切换" });
             ImGui.EndTable();
         }
-        BindRow(T("连跳绑定", "bhop bind"), Settings.BhopBind, "bhop",
-            T("按住 / 切换模式下用的键（默认空格键）。", "the key the Hold / Toggle modes watch (default Space)."));
+        BindRow(T("连跳绑定", "Jump key"), Settings.BhopBind, "bhop",
+            T("按住 / 切换模式下用的键（默认空格键）。", "Hold and Toggle use this key. The default is Space."));
 
         // v0.37.0 — 移速调节 (MoveSpeed.cs, docs/evidence/move-speed-evidence.md)
-        Section(T("移速", "move speed"));
+        Section(T("移速", "Movement"));
         if (Grid("misc_mv", 2))
         {
-            ImGui.TableNextColumn(); Check(T("移速调节", "move speed"), Settings.MoveEnabled,
+            ImGui.TableNextColumn(); Check(T("移速调节", "Adjust speed"), Settings.MoveEnabled,
                 T("按倍率放大或缩小英雄移速，再按上限截断。只改这一帧的移动速度，不改游戏数值，关掉立即恢复；技能冲刺不受影响。提速只建议单人使用。",
-                  "scales the hero's movement speed, then caps it; no game value is changed and turning it off restores it at once; skill dashes are untouched. Speeding up: single-player only."));
-            ImGui.TableNextColumn(); SlideF(T("移速倍率", "multiplier"), Settings.MoveMultiplier, 0.2f, 3f, "move_mult", "%.2f 倍",
-                T("1 = 游戏原速；0.5 = 一半，2 = 两倍。", "1 = the game's own speed; 0.5 = half, 2 = double."));
+                  "Scale movement speed and apply the speed limit. Dashes stay unchanged. Switching this off restores normal speed immediately. For solo play only."));
+            ImGui.TableNextColumn(); SlideF(T("移速倍率", "Multiplier"), Settings.MoveMultiplier, 0.2f, 3f, "move_mult", T("%.2f 倍", "%.2fx"),
+                T("1 = 游戏原速；0.5 = 一半，2 = 两倍。", "1 is normal speed, 0.5 is half speed and 2 is double speed."));
             ImGui.EndTable();
         }
         if (Grid("misc_mv2", 1))
         {
-            ImGui.TableNextColumn(); SlideF(T("移速上限", "max speed"), Settings.MoveMaxSpeed, 0f, 30f, "move_cap", "%.1f 米/秒",
+            ImGui.TableNextColumn(); SlideF(T("移速上限", "Speed limit"), Settings.MoveMaxSpeed, 0f, 30f, "move_cap", T("%.1f 米/秒", "%.1f m/s"),
                 T("0 = 不限。英雄基础移速约 5～6 米/秒；无限轮回里加成太多、跑酷关跳不准时，设成 6 左右。",
-                  "0 = no cap. Heroes start at about 5-6 m/s; set about 6 when buffs make the parkour rooms unplayable."));
+                  "0 removes the limit. Base speed is around 5 to 6 m/s. Try 6 for platforming when bonuses make movement too fast."));
             ImGui.EndTable();
         }
 
-        Section(T("地图", "map"));
+        Section(T("地图", "Map"));
         if (Grid("misc_m", 2))
         {
-            ImGui.TableNextColumn(); Check(T("一键回收开关", "recycle"), Settings.RecycleEnabled,
-                T("按回收键把地图上所有可回收的掉落武器回收成铜币；打开「回收秘卷」后也回收秘卷。", "the recycle key turns every recyclable dropped weapon on the map into coins; with 回收秘卷 on, scrolls too."));
-            ImGui.TableNextColumn(); Check(T("吸取范围", "pickup range"), Settings.PickupEnabled);
+            ImGui.TableNextColumn(); Check(T("一键回收开关", "Quick recycle"), Settings.RecycleEnabled,
+                T("按回收键把地图上所有可回收的掉落武器回收成铜币；打开「回收秘卷」后也回收秘卷。", "Press the recycle key to turn eligible weapons across the map into copper. Enable Recycle scrolls to include scrolls."));
+            ImGui.TableNextColumn(); Check(T("吸取范围", "Extend pickup range"), Settings.PickupEnabled);
             // v0.37.7 — 开火时可互动 (InteractFire.cs, docs/evidence/interact-while-firing-evidence.md)
-            ImGui.TableNextColumn(); Check(T("开火时可互动", "interact while firing"), Settings.MiscInteractWhileFiring,
+            ImGui.TableNextColumn(); Check(T("开火时可互动", "Interact while firing"), Settings.MiscInteractWhileFiring,
                 T("开火时（含自动扳机、自动战斗）游戏会藏起互动提示，按互动键没反应，长按回收键也会被打断。打开后能边开火边用互动键开宝箱、找商人、拾取掉落物和夜姬丸关的炮弹，也能长按回收键回收武器和秘卷。开镜、技能明确禁止互动或打开面板时照旧。关掉立即恢复。",
-                  "while firing (trigger / auto combat included) the game hides the interaction prompt, F does nothing and a Z hold (recycle) breaks; with this on F works on every chest, merchant, ground drop and the 夜姬丸 cannonball while firing, and the Z hold is no longer broken by firing. Aim-down-sights, a skill's own interaction ban and open panels still apply. Turning it off restores the game's behaviour at once."));
+                  "Allow interaction and hold-to-recycle while firing, including auto fire. Aiming down sights, skills that block interactions and open menus can still prevent use."));
             // v0.39.0 — 自动激活妖气掉落物 (DemonDrop.cs, docs/evidence/demon-drop-evidence.md)
-            ImGui.TableNextColumn(); Check(T("自动激活妖气掉落物", "auto-trigger demon drops"), Settings.DemonDropAutoTrigger,
+            ImGui.TableNextColumn(); Check(T("自动激活妖气掉落物", "Trigger demon drops"), Settings.DemonDropAutoTrigger,
                 T("妖气掉落物要走到它身边 6～8 米内才会爆出精魄和其它物品。打开后，激活距离内的妖气掉落物落地后会自动爆开（默认全图），判定和拾取仍由游戏自己完成。关掉、换关或死亡时，还没爆开的恢复原来的距离。",
-                  "a demon drop only bursts into souls and items when you come within 6-8 m of it. With this on, every demon drop inside the radius bursts by itself once it has landed (the whole map by default); the check and the pickup are still the game's. Off, level change or death: drops that have not burst get their own radius back."));
+                  "Demon drops release their contents when they land within range. The default covers the map. Normal pickup rules still apply. Switching this off, changing levels or dying restores the original radius."));
             // v0.43.0 — 自动炮弹 (AutoCannon.cs, docs/evidence/cannon-shell-evidence.md)
-            ImGui.TableNextColumn(); Check(T("自动炮弹", "auto cannonball"), Settings.MiscAutoCannon,
+            ImGui.TableNextColumn(); Check(T("自动炮弹", "Auto-load cannon"), Settings.MiscAutoCannon,
                 T("夜姬丸关卡：手上没有炮弹时，自动捡起地图上的炮弹（不论距离）；手上有炮弹时，自动把它装进火炮发射，击破夜姬丸的无敌屏障。拾取和装弹都使用游戏的互动操作。暂停、过场、打开面板或死亡时不动作。",
-                  "夜姬丸 level: with no cannonball in hand, the cannonball on the map is picked up for you at any distance; with one in hand, it is loaded into the cannon, which breaks 夜姬丸's barrier. Both are what the game's F does. Nothing happens while paused, in a cutscene, with a panel open or dead."));
+                  "During the Yoruhime-Maru fight, collect and load cannonballs to break the ship's barrier. Pauses during cutscenes, while paused, with a panel open or while dead."));
             ImGui.EndTable();
         }
-        BindRow(T("回收按键", "recycle key"), Settings.RecycleKey, "recycle");
+        BindRow(T("回收按键", "Recycle key"), Settings.RecycleKey, "recycle");
         // v0.40.0 — 一键回收秘卷 (RecycleFeature.cs, docs/evidence/scroll-recycle-evidence.md)
         if (Grid("misc_rs", 2))
         {
-            ImGui.TableNextColumn(); Check(T("回收秘卷", "recycle scrolls"), Settings.RecycleScrolls,
+            ImGui.TableNextColumn(); Check(T("回收秘卷", "Recycle scrolls"), Settings.RecycleScrolls,
                 T("按模组的回收键也会回收地上的秘卷（含诅咒秘卷），相当于在游戏里对着秘卷长按回收键。只回收游戏自己允许回收的秘卷；空白秘卷、神秘秘卷不回收。",
-                  "the recycle key also recycles scrolls on the ground (cursed ones included) - the same action as the game's Z hold on a scroll. Only scrolls the game itself lets you recycle; blank and mystery scrolls are never recycled."));
-            ImGui.TableNextColumn(); Check(T("只回收已拥有的秘卷", "owned scrolls only"), Settings.RecycleScrollsOwnedOnly,
+                  "Include eligible scrolls, even cursed ones, when you use Quick recycle. Blank and mysterious scrolls are excluded."));
+            ImGui.TableNextColumn(); Check(T("只回收已拥有的秘卷", "Duplicates only"), Settings.RecycleScrollsOwnedOnly,
                 T("按游戏面板上的提示判断：只回收显示「已拥有」的秘卷（你已有同一个，捡不起来）。没拥有的、显示「已拥有普通版」的（掉的是强化版，捡起来会把你的升级）都保留；读不到的也保留。关掉则回收所有游戏允许回收的秘卷。",
-                  "decided by the game's own panel tip: only scrolls marked 已拥有 (you already have it and cannot pick it up) are recycled. Scrolls you do not own, and 已拥有普通版 ones (an enhanced drop that would upgrade your normal one) are kept, as is anything unreadable. Off = every scroll the game lets you recycle."));
+                  "Only recycle duplicates that the game prevents you from picking up. Keep new scrolls, enhanced upgrades and unreadable drops. Turn this off to recycle every eligible scroll."));
             // v0.41.0 — 回收替换金爵 (RecycleFeature.cs, docs/evidence/golden-cup-evidence.md)
-            ImGui.TableNextColumn(); Check(T("回收替换金爵", "recycle replace cups"), Settings.RecycleGoldenCups,
+            ImGui.TableNextColumn(); Check(T("回收替换金爵", "Recycle spare goblets"), Settings.RecycleGoldenCups,
                 T("按回收键时也回收地图上打开会显示「替换已有觉醒」的金爵（拿新觉醒要换掉一个已有的），和面板上点「回收」是同一个操作。新增觉醒、正常获取的金爵（不用换掉已有觉醒）一律不回收。关卡完成后的金爵要先开箱才会出现：按回收键时，地图上已解锁（走近能用互动键打开）的金爵宝箱会在任意距离被替你打开，出来的是替换金爵就接着回收。",
-                  "the recycle key also recycles every 金爵 on the map whose panel would read 替换已有觉醒 (taking it means giving up an awakening you have) - the same action as the panel's 回收 button. A 金爵 that adds an awakening without giving one up is never recycled. A level-clear 金爵 only appears once its chest is opened: the recycle key opens every unlocked 金爵 chest on the map (one you could open with F up close) at any distance, then recycles the 金爵 if it is a replace one."));
+                  "Quick recycle opens unlocked Golden Goblet chests across the map. It recycles a goblet only when taking it would replace an existing Ascension. Goblets that grant an extra Ascension are kept."));
             ImGui.EndTable();
         }
         // v0.48.0 — 刷伤助手 (ScrollAdvisor.cs / RecycleFeature.cs, docs/evidence/farm-assist-evidence.md)
         if (Grid("misc_farmsc", 2))
         {
-            ImGui.TableNextColumn(); Check(T("秘卷标注", "scroll hints"), Settings.ScrollHints,
+            ImGui.TableNextColumn(); Check(T("秘卷标注", "Scroll hints"), Settings.ScrollHints,
                 T("地上的秘卷名字后面标出对刷总伤害的评价（推荐 / 封顶无害 / 不建议）和能凑的灵气连接；打开祸福相依选秘卷、行脚商、选秘卷面板时，屏幕左侧列出候选和评价。只读。",
-                  "scroll drops get a total-damage rating and the suit they advance; choose panels and the shop get a candidate box on the left. Read-only."));
-            ImGui.TableNextColumn(); Check(T("怪物秘卷标注", "monster relic hints"), Settings.MonsterRelicHints,
+                  "Rate scrolls for total damage and show progress toward Spiritual Links. Compare options on the left when shopping or choosing a scroll."));
+            ImGui.TableNextColumn(); Check(T("怪物秘卷标注", "Enemy scroll hints"), Settings.MonsterRelicHints,
                 T("祸福相依选秘卷时，每个候选标出怪会拿到的怪物秘卷，以及它对刷伤害有利（锁伤、鞭尸、多一命、易伤）还是有害（免伤、减伤）；敌人名字后面也标出它身上的这些秘卷。只读。",
-                  "in the 祸福相依 choose panel each candidate shows the monster relic it brings and whether it helps farming; enemy labels show their relics. Read-only."));
-            ImGui.TableNextColumn(); Check(T("自动丢弃秘卷", "auto-discard scrolls"), Settings.AutoDiscardScrolls,
+                  "In Interdependent Fortunes, show which scroll enemies receive for each choice and how it affects damage farming. Enemy labels list their effects."));
+            ImGui.TableNextColumn(); Check(T("自动丢弃秘卷", "Auto-discard scrolls"), Settings.AutoDiscardScrolls,
                 T("地上的秘卷落地一会后，符合下面规则的自动回收成铜币（和长按回收是同一个操作，游戏允许回收的才回收，每次回收也会加回收增益）：在保留名单里的不丢；已拥有、捡不起来的重复秘卷丢；捡起来会升级的不丢；在丢弃名单里的丢；不建议的丢；能凑灵气连接的不丢。不需要打开一键回收。",
-                  "scroll drops matching the rules below are recycled for you a moment after landing (the game's own recycle; only what the game allows)."));
-            ImGui.TableNextColumn(); Check(T("丢弃不建议的秘卷", "discard not-advised"), Settings.AutoDiscardBad,
-                T("减少命中次数、多换弹、降低元素异常几率、降低移速的秘卷。写着降伤害的秘卷封顶时没有坏处，不算在内。", "scrolls that cost hits, reloads, element procs or speed; damage cuts do not count."));
-            ImGui.TableNextColumn(); Check(T("丢弃已拥有的重复秘卷", "discard owned duplicates"), Settings.AutoDiscardOwned,
-                T("显示「已拥有」、游戏不让捡的秘卷，反正只能回收。", "scrolls marked 已拥有 that the game will not let you pick."));
-            ImGui.TableNextColumn(); Check(T("保留能凑灵气连接的", "keep suit pieces"), Settings.AutoDiscardKeepSuit,
-                T("能让一个已经开始凑的灵气连接再进一步的秘卷不丢。", "a scroll that advances a suit you have started is kept."));
+                  "Automatically recycle eligible scrolls that match the rules below after the delay."));
+            ImGui.TableNextColumn(); Check(T("丢弃不建议的秘卷", "Discard poor picks"), Settings.AutoDiscardBad,
+                T("减少命中次数、多换弹、降低元素异常几率、降低移速的秘卷。写着降伤害的秘卷封顶时没有坏处，不算在内。", "Discard scrolls that reduce hit rate, time spent firing, elemental effects or movement speed. A damage penalty alone does not qualify."));
+            ImGui.TableNextColumn(); Check(T("丢弃已拥有的重复秘卷", "Discard duplicates"), Settings.AutoDiscardOwned,
+                T("显示「已拥有」、游戏不让捡的秘卷，反正只能回收。", "Discard owned scrolls that the game prevents you from picking up."));
+            ImGui.TableNextColumn(); Check(T("保留能凑灵气连接的", "Keep link pieces"), Settings.AutoDiscardKeepSuit,
+                T("能让一个已经开始凑的灵气连接再进一步的秘卷不丢。", "Keep scrolls that advance a Spiritual Link already in progress."));
             ImGui.EndTable();
         }
         if (Grid("misc_farmdl", 1))
         {
-            ImGui.TableNextColumn(); SlideF(T("丢弃前等待", "discard delay"), Settings.AutoDiscardDelay, 0.5f, 10f, "discard_delay", "%.1f 秒",
-                T("秘卷落地、可以交互之后等这么久再回收，给你时间看清。", "how long a scroll lies before it is recycled."));
+            ImGui.TableNextColumn(); SlideF(T("丢弃前等待", "Discard delay"), Settings.AutoDiscardDelay, 0.5f, 10f, "discard_delay", T("%.1f 秒", "%.1f s"),
+                T("秘卷落地、可以交互之后等这么久再回收，给你时间看清。", "Time to wait before recycling a dropped scroll."));
             ImGui.EndTable();
         }
         if (Settings.ScrollHints.Value) GroundScrollFold();
         if (Grid("misc_pk", 1))
         {
-            ImGui.TableNextColumn(); SlideF(T("吸取距离", "pickup metres"), Settings.PickupRange, 0f, 50f, "pick_range", "%.0f 米",
-                T("0 = 游戏原值；武器不会被自动拾取。", "0 = the game's own value; weapons are never auto-picked."));
+            ImGui.TableNextColumn(); SlideF(T("吸取距离", "Pickup range"), Settings.PickupRange, 0f, 50f, "pick_range", T("%.0f 米", "%.0f m"),
+                T("0 = 游戏原值；武器不会被自动拾取。", "0 uses the default range. Weapons are never picked up automatically."));
             ImGui.EndTable();
         }
         if (Grid("misc_dd", 1))
         {
-            ImGui.TableNextColumn(); SlideF(T("妖气激活距离", "demon drop metres"), Settings.DemonDropRadius, 0f, 200f, "demon_range", "%.0f 米",
-                T("0 = 全图；小于 6～8 米时按游戏原值。", "0 = the whole map; below 6-8 m the game's own radius applies."));
+            ImGui.TableNextColumn(); SlideF(T("妖气激活距离", "Demon drop radius"), Settings.DemonDropRadius, 0f, 200f, "demon_range", T("%.0f 米", "%.0f m"),
+                T("0 = 全图；小于 6～8 米时按游戏原值。", "0 covers the entire map. Shorter values respect the game's minimum radius of 6 to 8 m."));
             ImGui.EndTable();
         }
 
-        Section(T("跳过", "skip"));
+        Section(T("跳过", "Skip"));
         if (Grid("misc_s", 2))
         {
-            ImGui.TableNextColumn(); Check(T("跳过首领过场", "skip boss cutscene"), Settings.MiscAutoSkipBossCG);
-            ImGui.TableNextColumn(); Check(T("跳过更新公告", "skip update notice"), Settings.NoticeSkipAnnouncement);
+            ImGui.TableNextColumn(); Check(T("跳过首领过场", "Skip boss cutscenes"), Settings.MiscAutoSkipBossCG);
+            ImGui.TableNextColumn(); Check(T("跳过更新公告", "Skip update notice"), Settings.NoticeSkipAnnouncement);
             ImGui.EndTable();
         }
 
-        Section(T("界面", "interface"));
+        Section(T("界面", "Interface"));
         if (Grid("misc_u", 2))
         {
-            ImGui.TableNextColumn(); Check(T("实时状态栏", "status hud"), Settings.StatusHud,
-                T("屏幕右上角显示自动战斗 / 拉枪状态和当前目标。", "the top-right corner shows auto combat / pull and the current target."));
-            ImGui.TableNextColumn(); SlideF(T("界面缩放", "scale"), Settings.UiScale, 0f, 3f, "ui_scale", "%.2f",
-                T("0 = 自动。", "0 = automatic."));
+            ImGui.TableNextColumn(); Check(T("实时状态栏", "Status HUD"), Settings.StatusHud,
+                T("屏幕右上角显示自动战斗 / 拉枪状态和当前目标。", "Show the active mode and current target in the top-right corner."));
+            ImGui.TableNextColumn(); SlideF(T("界面缩放", "Interface scale"), Settings.UiScale, 0f, 3f, "ui_scale", "%.2f",
+                T("0 = 自动。", "0 selects the scale automatically."));
             // v0.38.0 — 秒伤统计 (DpsMeter.cs, docs/evidence/dps-meter-evidence.md)
-            ImGui.TableNextColumn(); Check(T("秒伤统计", "dps meter"), Settings.StatusHudDps,
+            ImGui.TableNextColumn(); Check(T("秒伤统计", "DPS meter"), Settings.StatusHudDps,
                 T("状态栏多一行：当前每秒伤害和本局最高每秒伤害，用万 / 亿 / 兆显示。换关、无限轮回都算同一局，结算后才清零，重启游戏也接着算。只统计打在敌人身上的伤害；计算在单独的线程里，只读，不改游戏。",
-                  "one more status line: the current damage per second and the run's highest, in 万 / 亿 / 兆. Level changes and 轮回 are the same run; it is cleared after the settlement and survives a restart. Only damage on enemies counts; computed on its own thread, read-only."));
-            ImGui.TableNextColumn(); SlideF(T("秒伤窗口", "dps window"), Settings.DpsWindow, 1f, 10f, "dps_window", "%.0f 秒",
-                T("当前秒伤取最近几秒的平均：越短反应越快，数字也跳得越厉害。", "the current value averages the last N seconds: shorter reacts faster but jumps more."));
+                  "Show current and peak damage per second against enemies. Peak DPS persists across levels, loops and restarts until the run ends."));
+            ImGui.TableNextColumn(); SlideF(T("秒伤窗口", "DPS window"), Settings.DpsWindow, 1f, 10f, "dps_window", T("%.0f 秒", "%.0f s"),
+                T("当前秒伤取最近几秒的平均：越短反应越快，数字也跳得越厉害。", "Average damage over the last few seconds. A shorter window reacts faster and fluctuates more."));
             // v0.44.0 — 总伤害 / 回收增益 (RunStats.cs, docs/evidence/hud-total-damage-recycle-evidence.md)
-            ImGui.TableNextColumn(); Check(T("总伤害", "total damage"), Settings.StatusHudTotalDamage,
+            ImGui.TableNextColumn(); Check(T("总伤害", "Total damage"), Settings.StatusHudTotalDamage,
                 T("状态栏多一行：本局总伤害，和长按队伍信息键打开的统计面板是同一个数，单位同秒伤。开着时模组每秒替你向游戏要一次这个数（就是打开那个面板时游戏发的请求），两次之间用秒伤统计的累计补上。不改游戏。",
-                  "one more status line: the run's total damage, the same number as the hold-C team panel, in the DPS units. While on, the mod asks the game for it once per second (the request holding C sends); in between the DPS meter fills the gap. Changes nothing in the game."));
-            ImGui.TableNextColumn(); Check(T("回收增益层数", "recycle layers"), Settings.StatusHudRecycle,
+                  "Show the run total from the game's team panel. Refresh it once a second and use the DPS meter to estimate damage between updates."));
+            ImGui.TableNextColumn(); Check(T("回收增益层数", "Recycle stacks"), Settings.StatusHudRecycle,
                 T("状态栏多一行：当前「回收增益」层数（回收金爵 / 墨核、秘能觉醒满后再获得都会 +1；每层武器伤害 +2%、技能伤害 +10%、技能冷却 -0.5%，冷却最多 -90%）。只读。",
-                  "one more status line: the current 「回收增益」 layers (+1 per golden cup / ink core recycled in the endless modes; per layer weapon damage +2%, skill damage +10%, skill cooldown -0.5%, cooldown at most -90%). Read-only."));
+                  "Show recycle buff stacks in endless modes. Each recycled Golden Goblet or Ink Core adds a stack (+2% weapon damage, +10% skill damage, -0.5% skill cooldown, up to 90% cooldown reduction)."));
             // v0.46.0 — 伤害分析 (DamageProbe.cs, docs/evidence/damage-probe-evidence.md)
-            ImGui.TableNextColumn(); Check(T("伤害分析", "damage analysis"), Settings.DmgProbe,
+            ImGui.TableNextColumn(); Check(T("伤害分析", "Damage analysis"), Settings.DmgProbe,
                 T("按来源（武器、武器带出的技能、技能、特殊伤害、召唤物）拆分你对敌人造成的伤害：占比、秒伤、每秒命中次数、平均 / 最高 / 最常见的单发伤害、弱点和幸运一击的比例、元素构成，并列出当前武器和英雄的面板原始值；另按怪物统计血量和打在它身上计入的伤害，看溢出伤害有没有被算进去。打开后下面多一栏「伤害分析结果」，同时写进日志目录里的文本文件。只读，不改游戏。",
-                  "splits the damage you deal on enemies by source (weapon, weapon-borne skill, skill, special damage, summon): share, DPS, hits per second, average / highest / most common single hit, weak-spot and lucky-hit rates, element mix, plus the raw weapon and hero panel stats. Results appear below and in a text file next to the log. Read-only."));
+                  "Break down damage by weapon, skill, summon and other sources. Compare DPS, hit rates, weak spots, Lucky Shots and elements in the table below. A detailed report is saved beside the log."));
             ImGui.EndTable();
         }
         // v0.48.0 — 测量自动分段 / 刷伤状态栏 (DamageProbe.cs, docs/evidence/farm-assist-evidence.md)
         if (Grid("misc_farm", 2))
         {
-            ImGui.TableNextColumn(); Check(T("测量自动分段", "auto segments"), Settings.DmgProbeAutoSegment,
+            ImGui.TableNextColumn(); Check(T("测量自动分段", "Split by stage and boss"), Settings.DmgProbeAutoSegment,
                 T("开着伤害分析时，每次换关、第一次打到首领、首领死亡时自动重新开始测量；每一段写进历史记录，并在分段对比表文件里记一行（时长、有伤害占比、全程秒伤、封顶占比、平均克制、构筑）。只读。",
-                  "with damage analysis on, the measurement restarts on every level change, at a boss's first hit and at its death; each part goes to the history file and one row of the segments file. Read-only."));
-            ImGui.TableNextColumn(); Check(T("刷伤状态栏", "farming hud"), Settings.StatusHudFarm,
+                  "Start a new damage analysis segment on level changes, the first hit on a boss and boss deaths. Each segment is saved to history."));
+            ImGui.TableNextColumn(); Check(T("刷伤状态栏", "Farming HUD"), Settings.StatusHudFarm,
                 T("开着伤害分析时，状态栏多两行：本段全程秒伤（含没打怪的时间）、打怪秒伤、有伤害的时间占比；封顶占比、平均克制系数、每秒命中。只读。",
-                  "with damage analysis on, two more status lines: run rate, fighting rate, uptime; capped share, element factor, hits per second. Read-only."));
+                  "With damage analysis enabled, show overall and active DPS, uptime, share of hits at the damage cap, elemental multiplier and hits per second."));
             ImGui.EndTable();
         }
         if (Settings.DmgProbe.Value) { DamageProbeFold(); BuildProbeFold(); }
-        BindRow(T("菜单键", "menu key"), Settings.MenuKey, "menu");
-        BindRow(T("备用键", "fallback key"), Settings.MenuKeyFallback, "menufb");
+        BindRow(T("菜单键", "Menu key"), Settings.MenuKey, "menu");
+        BindRow(T("备用键", "Fallback key"), Settings.MenuKeyFallback, "menufb");
 
         ImGui.Separator();
-        if (ButtonT("恢复原始数值", "restore", "restore", 200f,
-            "立即停止拉枪、松开合成按键、恢复光标；配置不变。", "stops the pull, releases synthetic input and restores the cursor; the config is unchanged."))
+        if (ButtonT("恢复原始数值", "Restore controls", "restore", 200f,
+            "立即停止拉枪、松开合成按键、恢复光标；配置不变。", "Stop camera pull, release simulated keys and restore the cursor. Your settings stay unchanged."))
             PostAction("restore");
     }
 
@@ -1204,15 +1243,15 @@ internal static class ImGuiUi
     /// cell was formatted on GRAssist-DmgProbe; here it is only drawn.</summary>
     private static void DamageProbeFold()
     {
-        if (!Fold("伤害分析结果", "damage analysis results")) return;
-        if (ButtonT("重新开始测量", "restart", "dmg_restart", 160f,
+        if (!Fold("伤害分析结果", "Damage breakdown")) return;
+        if (ButtonT("重新开始测量", "Reset sample", "dmg_restart", 160f,
             "清空当前统计，从下一次命中重新开始；刚结束的这一次写进日志和历史记录文件。比较不同武器时，每把枪开测前按一次。",
-            "clears the numbers and starts again at the next hit; the finished measurement goes to the log and the history file."))
+            "Save this sample to the log and history, then start a new sample on the next hit."))
             PostAction("dmgreset");
         var v = DamageProbe.CurrentView;
         if (v == null)
         {
-            string t = T("还没有伤害数据：对敌人开火后，这里按来源列出伤害。", "no damage yet: hit an enemy and the sources show up here.");
+            string t = T("还没有伤害数据：对敌人开火后，这里按来源列出伤害。", "Hit an enemy to see damage by source.");
             Note(t);
             ImGui.TextUnformatted(t);
             return;
@@ -1281,7 +1320,7 @@ internal static class ImGuiUi
         }
         ImGui.PopStyleVar();
         string note = T("单发 = 一次命中的伤害，实例 = 命中次数；秒伤和实例/秒只算有伤害的秒数。「最常见单发」占比很高，说明那个数就是封顶值，再堆加成也不会变大，只能靠更多命中。弱点一栏是弱点命中比例和弱点平均单发 ÷ 普通平均单发；幸运取值一栏是伤害包里幸运一击编码按十位分组的占比（含义还没确认，不是倍率）。怪物表里的血量 = 生命 + 护甲 + 护盾，只算从满血打起的击杀：「计入÷血量」大于 1，说明计入的伤害比怪物的血多（击杀那一下超出的部分也算进去了）；「单发超过剩余血量」是一下的伤害比当时剩下的血还多的次数和超出的总量；「死前剩余」是怪物死的时候还剩、没有经过伤害包就一次性消失的血（斩杀类效果）占血量的比例，和出现这种情况的击杀次数。",
-            "single hit = one hit's damage, hits = number of hits; DPS and hits/s count only seconds with damage. A most-common single hit with a large share is the cap. Weak = weak-spot share and weak / normal average; lucky code = the packet's lucky-hit code grouped by tens (meaning unconfirmed). Monster pool = HP + armor + shield, kills from full only: counted/pool above 1 means more damage was counted than the monster had; left at death = HP that vanished without a damage packet (executions).");
+            "DPS and hits/s use only seconds in which you dealt damage. A frequent hit value can indicate a damage cap. Weak shows the weak-spot hit rate and the ratio of average weak-spot to normal damage. Lucky codes are grouped by tens and their meaning is unconfirmed. The pool includes HP, armor and shields. For kills tracked from full health, a counted/pool ratio over 1 indicates overkill. Left at death tracks health lost without a damage event, such as an execution.");
         Note(note);
         ImGui.TextWrapped(note);
     }
@@ -1290,17 +1329,17 @@ internal static class ImGuiUi
     /// rating, suit hint and 自动丢弃 verdict; the buttons edit the mod's own discard / keep lists (ScrollAdvisor.ApplyListAction).</summary>
     private static void GroundScrollFold()
     {
-        if (!Fold("地上的秘卷", "scrolls on the map")) return;
+        if (!Fold("地上的秘卷", "Scrolls on the ground")) return;
         var rows = ScrollAdvisor.Ground;
         if (rows == null || rows.Length == 0)
         {
             string t = T("地图上没有秘卷掉落。秘卷落地后这里列出评价和自动丢弃会怎么处理；按钮把它加进丢弃名单或保留名单（以后遇到同一个秘卷都按名单处理）。",
-                         "no scroll on the map. Dropped scrolls are listed here with their rating and what auto-discard would do.");
+                         "No scrolls on the ground. Dropped scrolls will appear here with ratings and discard decisions. Use the buttons to save a rule for future drops.");
             Note(t);
             ImGui.TextWrapped(t);
             return;
         }
-        string bDrop = T("丢弃", "drop"), bKeep = T("保留", "keep"), bClear = T("移出名单", "unlist");
+        string bDrop = T("丢弃", "Discard"), bKeep = T("保留", "Keep"), bClear = T("移出名单", "Remove rule");
         Note(bDrop); Note(bKeep); Note(bClear);
         for (int i = 0; i < rows.Length; i++)
         {
@@ -1326,12 +1365,12 @@ internal static class ImGuiUi
     /// states, the current target), one tree node each; the lines are game-table names, so they go through FontGlyphs.Want.</summary>
     private static void BuildProbeFold()
     {
-        if (!Fold("构筑数据", "build data")) return;
+        if (!Fold("构筑数据", "Build details")) return;
         var v = BuildProbe.CurrentView;
         if (v == null)
         {
             string t = T("进入关卡后每 3 秒读一次：武器、秘卷、觉醒、灵佑、灵气连接、妖魂万象、怪奇梦境、天降大任、英雄和当前目标的状态。完整内容写在日志目录的构筑数据文件里。",
-                         "read every 3 s in a level: weapons, scrolls, awakenings, blessings, suits, season items, modes, tasks, hero and target states. The full text goes to a file next to the log.");
+                         "In a level, equipment, scrolls, Ascensions, blessings, links, season items, modes, tasks and status effects refresh every 3 seconds. The full report is saved beside the log.");
             Note(t);
             ImGui.TextWrapped(t);
             return;
@@ -1340,7 +1379,7 @@ internal static class ImGuiUi
         {
             var s = v.Sections[i];
             Note(s.Title);
-            if (!ImGui.TreeNode(s.Title + "##bp" + i)) continue;
+            if (!ImGui.TreeNode(s.Title + "###bp" + i)) continue;
             foreach (var line in s.Lines)
             {
                 FontGlyphs.Want(line);
@@ -1350,7 +1389,7 @@ internal static class ImGuiUi
             ImGui.TreePop();
         }
         string note = T("读数时间 " + v.Stamp + "。更多细节（秘卷描述、未激活套装的条件、状态参数、全部面板属性）在日志目录的构筑数据文件里。",
-                        "read at " + v.Stamp + ". Details are in the build data file next to the log.");
+                        "Updated at " + v.Stamp + ". Details are in the build data file next to the log.");
         NoteData();
         ImGui.TextWrapped(note);
     }
@@ -1402,13 +1441,13 @@ internal static class ImGuiUi
         hud.Clear();
         hud.Add(new HudLine
         {
-            Text = auto ? T("自动战斗", "auto combat") : pulling ? T("拉枪中", "pulling") : T("手动", "manual"),
+            Text = auto ? T("自动战斗", "Auto combat") : pulling ? T("拉枪中", "Pulling") : T("手动", "Manual"),
             Col = auto || pulling ? hot : normal,
         });
         if (Plugin.AimTargetSnapshot >= 0)
             hud.Add(new HudLine
             {
-                Text = T("目标 ", "target ") + Plugin.AimDistSnapshot.ToString("F0") + "m" +
+                Text = T("目标 ", "Target ") + Plugin.AimDistSnapshot.ToString("F0") + "m" +
                        (Plugin.AutoFireFiringSnapshot ? T(" · 开火", " · firing") : ""),
                 Col = normal,
             });
@@ -1416,24 +1455,24 @@ internal static class ImGuiUi
         if (Settings.StatusHudDps.Value)
             hud.Add(new HudLine
             {
-                Text = ImGuiBackend.FontHasCjk ? DpsMeter.HudText : "DPS " + DpsMeter.Current + " max " + DpsMeter.RunMax,
+                Text = DpsMeter.HudText,
                 Col = normal,
             });
         // v0.44.0: 总伤害 / 回收增益 - formatted on the main thread by RunStats (4 Hz); one reference read each.
         if (Settings.StatusHudTotalDamage.Value)
             hud.Add(new HudLine
             {
-                Text = ImGuiBackend.FontHasCjk ? RunStats.DamageText : "total " + RunStats.Damage,
+                Text = RunStats.DamageText,
                 Col = normal,
             });
         if (Settings.StatusHudRecycle.Value)
             hud.Add(new HudLine
             {
-                Text = ImGuiBackend.FontHasCjk ? RunStats.RecycleText : "recycle " + RunStats.Layers,
+                Text = RunStats.RecycleText,
                 Col = normal,
             });
         // v0.48.0: 刷伤状态栏 - formatted on GRAssist-DmgProbe; two reference reads
-        if (Settings.StatusHudFarm.Value && ImGuiBackend.FontHasCjk)
+        if (Settings.StatusHudFarm.Value)
         {
             string f1 = DamageProbe.HudFarm1, f2 = DamageProbe.HudFarm2;
             if (f1 != null) hud.Add(new HudLine { Text = f1, Col = normal });
@@ -1483,7 +1522,7 @@ internal static class ImGuiUi
     /// the screen, wrapped at 40 % of the width; drawn with the panel closed too. Render thread: one reference read.</summary>
     public static void DrawScrollCandidates(ImDrawListPtr dl)
     {
-        if (ImGuiBackend.BbWidth <= 0 || ImGuiBackend.BbHeight <= 0 || !ImGuiBackend.FontHasCjk) return;
+        if (ImGuiBackend.BbWidth <= 0 || ImGuiBackend.BbHeight <= 0) return;
         if (!Settings.Enabled.Value) return;
         var c = ScrollAdvisor.Current;
         if (c == null || c.Lines == null || c.Lines.Length == 0) return;

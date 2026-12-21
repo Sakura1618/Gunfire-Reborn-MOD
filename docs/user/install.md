@@ -1,12 +1,14 @@
 # 安装、构建与回滚
 
-GRAssist **v0.48.6** 适配 Windows x64 上的《枪火重生》Steam build **27305904**，用于单人模式。
+GRAssist **v0.49.0** 适配 Windows x64 上的《枪火重生》Steam build **27492174**，用于单人模式。
+
+**English** · [Installation and language settings](usage.en.md)
 
 ## 1. 解压安装
 
-1. 退出游戏，下载 [GRAssist-v0.48.6-win-x64.zip](https://github.com/Sakura1618/Gunfire-Reborn-MOD/releases/download/v0.48.6/GRAssist-v0.48.6-win-x64.zip)。
+1. 退出游戏，从 [Releases](https://github.com/Sakura1618/Gunfire-Reborn-MOD/releases) 下载适配当前游戏构建的 Windows x64 安装包。
 2. Steam 库中右键游戏，选择「管理」→「浏览本地文件」。把 ZIP 的内容解压到该目录，让 `winhttp.dll`、`BepInEx/` 和 `dotnet/` 与 `Gunfire Reborn.exe` 位于同一级。已有模组时，可在解压前备份同名文件。
-3. 通过 Steam 启动游戏。首次使用请保持联网，BepInEx 会自动下载 Unity 引用库并生成当前版本的缓存。进游戏后按 **Home** 打开面板。
+3. 通过 Steam 启动游戏。首次使用请保持联网，BepInEx 会自动下载 Unity 引用库并生成当前版本的缓存。进游戏后按 **Home** 打开面板，点击顶部 **English** 可切换英文。
 
 安装包包含 BepInEx、.NET 运行时和中文字体。GRAssist 的配置与日志在首次使用时生成。
 

@@ -4,9 +4,9 @@
 // references, no side effects, no allocations, net6.0-compatible (C# 10).
 //
 // Source of truth: GRMod/build/dump/dump.cs (Il2CppDumper of build 25361614).
-//   ServerDefine.FightType: dump.cs:918393-918626 (223 members, values copied verbatim).
-//   Drop_Define:            dump.cs:918288-918296 (ITEM SIDs, NOT shapes - see the correction below).
-//   AUTO_PICK_DEFINE:       dump.cs:917901-917918 (auto-pickable ground-item shape ids).
+//   ServerDefine.FightType: dump.cs:919143-919376 (223 members, values copied verbatim).
+//   Drop_Define:            dump.cs:919038-919046 (ITEM SIDs, NOT shapes - see the correction below).
+//   AUTO_PICK_DEFINE:       dump.cs:918651-918668 (auto-pickable ground-item shape ids).
 // Mapping rationale + per-member citations: GRMod/docs/evidence/esp-mapping.md.
 // 2026-10-09: WARRIOR_OBSTACLE_NORMAL + WARRIOR_OBSTACLE_STATICTRAN re-mapped Portal -> Other
 //             (generic scenery obstacle incl. jars/pots; static gate — both excluded by default).
@@ -68,253 +68,253 @@ namespace GRAssist
     public static class EspTables
     {
         // ------------------------------------------------------------------------------------
-        // ServerDefine.FightType constants — verbatim from dump.cs:918397-918626.
+        // ServerDefine.FightType constants — verbatim from dump.cs:919147-919376.
         // ------------------------------------------------------------------------------------
         // --- Enemy — monster family (drawn as hostiles) (44) ---
-        public const int FIGHTTYPE_WARRIOR_MONSTER                      =  134217728; // dump.cs:918399
-        public const int FIGHTTYPE_WARRIOR_NORMAL                       =  134221824; // dump.cs:918446
-        public const int FIGHTTYPE_WARRIOR_ELITE                        =  134225920; // dump.cs:918447
-        public const int FIGHTTYPE_WARRIOR_BOSS                         =  134234112; // dump.cs:918448
-        public const int FIGHTTYPE_WARRIOR_NORBADGER                    =  134221825; // dump.cs:918478
-        public const int FIGHTTYPE_WARRIOR_NORSMANEAR                   =  134221826; // dump.cs:918479
-        public const int FIGHTTYPE_WARRIOR_NORSMAFAR                    =  134221827; // dump.cs:918480
-        public const int FIGHTTYPE_WARRIOR_NORMEDNEAR                   =  134221828; // dump.cs:918481
-        public const int FIGHTTYPE_WARRIOR_NORMEDFAR                    =  134221829; // dump.cs:918482
-        public const int FIGHTTYPE_WARRIOR_NORHEVNEAR                   =  134221830; // dump.cs:918483
-        public const int FIGHTTYPE_WARRIOR_NORHEVFAR                    =  134221831; // dump.cs:918484
-        public const int FIGHTTYPE_WARRIOR_NORTHROW                     =  134221832; // dump.cs:918485
-        public const int FIGHTTYPE_WARRIOR_NORSNIPE                     =  134221833; // dump.cs:918486
-        public const int FIGHTTYPE_WARRIOR_NORMAGIC                     =  134221834; // dump.cs:918487
-        public const int FIGHTTYPE_WARRIOR_NORFOOT                      =  134221835; // dump.cs:918488
-        public const int FIGHTTYPE_WARRIOR_NORFLY                       =  134221836; // dump.cs:918489
-        public const int FIGHTTYPE_WARRIOR_NORDART                      =  134221839; // dump.cs:918490
-        public const int FIGHTTYPE_WARRIOR_NORBATTERY                   =  134221840; // dump.cs:918491
-        public const int FIGHTTYPE_WARRIOR_NORPETRO                     =  134221841; // dump.cs:918492
-        public const int FIGHTTYPE_WARRIOR_NORLARGESUMMON               =  134221843; // dump.cs:918493
-        public const int FIGHTTYPE_WARRIOR_NORRIDE                      =  134221844; // dump.cs:918494
-        public const int FIGHTTYPE_WARRIOR_NORCANNONFODDER              =  134221845; // dump.cs:918495
-        public const int FIGHTTYPE_WARRIOR_NORPART                      =  134221846; // dump.cs:918496
-        public const int FIGHTTYPE_WARRIOR_NODURABILITY                 =  134221847; // dump.cs:918497
-        public const int FIGHTTYPE_WARRIOR_ELIBADGER                    =  134225921; // dump.cs:918498
-        public const int FIGHTTYPE_WARRIOR_ELISMANEAR                   =  134225922; // dump.cs:918499
-        public const int FIGHTTYPE_WARRIOR_ELISMAFAR                    =  134225923; // dump.cs:918500
-        public const int FIGHTTYPE_WARRIOR_ELIMEDNEAR                   =  134225924; // dump.cs:918501
-        public const int FIGHTTYPE_WARRIOR_ELIMEDFAR                    =  134225925; // dump.cs:918502
-        public const int FIGHTTYPE_WARRIOR_ELIHEVNEAR                   =  134225926; // dump.cs:918503
-        public const int FIGHTTYPE_WARRIOR_ELIHEVFAR                    =  134225927; // dump.cs:918504
-        public const int FIGHTTYPE_WARRIOR_ELITHROW                     =  134225928; // dump.cs:918505
-        public const int FIGHTTYPE_WARRIOR_ELISNIPE                     =  134225929; // dump.cs:918506
-        public const int FIGHTTYPE_WARRIOR_ELIMAGIC                     =  134225930; // dump.cs:918507
-        public const int FIGHTTYPE_WARRIOR_ELIFOOT                      =  134225931; // dump.cs:918508
-        public const int FIGHTTYPE_WARRIOR_ELIDART                      =  134225935; // dump.cs:918509
-        public const int FIGHTTYPE_WARRIOR_ELIBATTERY                   =  134225936; // dump.cs:918510
-        public const int FIGHTTYPE_WARRIOR_ELIPETRO                     =  134225937; // dump.cs:918511
-        public const int FIGHTTYPE_WARRIOR_ELIRIDE                      =  134225940; // dump.cs:918512
-        public const int FIGHTTYPE_WARRIOR_ELICANNONFODDER              =  134225941; // dump.cs:918513
-        public const int FIGHTTYPE_WARRIOR_ELIPART                      =  134225942; // dump.cs:918514
-        public const int FIGHTTYPE_WARRIOR_BOSSSTAT                     =  134234381; // dump.cs:918515
-        public const int FIGHTTYPE_WARRIOR_BOSSDM                       =  134234637; // dump.cs:918516
-        public const int FIGHTTYPE_WARRIOR_BOSSCANNON                   =  134235149; // dump.cs:918517
+        public const int FIGHTTYPE_WARRIOR_MONSTER                      =  134217728; // dump.cs:919149
+        public const int FIGHTTYPE_WARRIOR_NORMAL                       =  134221824; // dump.cs:919196
+        public const int FIGHTTYPE_WARRIOR_ELITE                        =  134225920; // dump.cs:919197
+        public const int FIGHTTYPE_WARRIOR_BOSS                         =  134234112; // dump.cs:919198
+        public const int FIGHTTYPE_WARRIOR_NORBADGER                    =  134221825; // dump.cs:919228
+        public const int FIGHTTYPE_WARRIOR_NORSMANEAR                   =  134221826; // dump.cs:919229
+        public const int FIGHTTYPE_WARRIOR_NORSMAFAR                    =  134221827; // dump.cs:919230
+        public const int FIGHTTYPE_WARRIOR_NORMEDNEAR                   =  134221828; // dump.cs:919231
+        public const int FIGHTTYPE_WARRIOR_NORMEDFAR                    =  134221829; // dump.cs:919232
+        public const int FIGHTTYPE_WARRIOR_NORHEVNEAR                   =  134221830; // dump.cs:919233
+        public const int FIGHTTYPE_WARRIOR_NORHEVFAR                    =  134221831; // dump.cs:919234
+        public const int FIGHTTYPE_WARRIOR_NORTHROW                     =  134221832; // dump.cs:919235
+        public const int FIGHTTYPE_WARRIOR_NORSNIPE                     =  134221833; // dump.cs:919236
+        public const int FIGHTTYPE_WARRIOR_NORMAGIC                     =  134221834; // dump.cs:919237
+        public const int FIGHTTYPE_WARRIOR_NORFOOT                      =  134221835; // dump.cs:919238
+        public const int FIGHTTYPE_WARRIOR_NORFLY                       =  134221836; // dump.cs:919239
+        public const int FIGHTTYPE_WARRIOR_NORDART                      =  134221839; // dump.cs:919240
+        public const int FIGHTTYPE_WARRIOR_NORBATTERY                   =  134221840; // dump.cs:919241
+        public const int FIGHTTYPE_WARRIOR_NORPETRO                     =  134221841; // dump.cs:919242
+        public const int FIGHTTYPE_WARRIOR_NORLARGESUMMON               =  134221843; // dump.cs:919243
+        public const int FIGHTTYPE_WARRIOR_NORRIDE                      =  134221844; // dump.cs:919244
+        public const int FIGHTTYPE_WARRIOR_NORCANNONFODDER              =  134221845; // dump.cs:919245
+        public const int FIGHTTYPE_WARRIOR_NORPART                      =  134221846; // dump.cs:919246
+        public const int FIGHTTYPE_WARRIOR_NODURABILITY                 =  134221847; // dump.cs:919247
+        public const int FIGHTTYPE_WARRIOR_ELIBADGER                    =  134225921; // dump.cs:919248
+        public const int FIGHTTYPE_WARRIOR_ELISMANEAR                   =  134225922; // dump.cs:919249
+        public const int FIGHTTYPE_WARRIOR_ELISMAFAR                    =  134225923; // dump.cs:919250
+        public const int FIGHTTYPE_WARRIOR_ELIMEDNEAR                   =  134225924; // dump.cs:919251
+        public const int FIGHTTYPE_WARRIOR_ELIMEDFAR                    =  134225925; // dump.cs:919252
+        public const int FIGHTTYPE_WARRIOR_ELIHEVNEAR                   =  134225926; // dump.cs:919253
+        public const int FIGHTTYPE_WARRIOR_ELIHEVFAR                    =  134225927; // dump.cs:919254
+        public const int FIGHTTYPE_WARRIOR_ELITHROW                     =  134225928; // dump.cs:919255
+        public const int FIGHTTYPE_WARRIOR_ELISNIPE                     =  134225929; // dump.cs:919256
+        public const int FIGHTTYPE_WARRIOR_ELIMAGIC                     =  134225930; // dump.cs:919257
+        public const int FIGHTTYPE_WARRIOR_ELIFOOT                      =  134225931; // dump.cs:919258
+        public const int FIGHTTYPE_WARRIOR_ELIDART                      =  134225935; // dump.cs:919259
+        public const int FIGHTTYPE_WARRIOR_ELIBATTERY                   =  134225936; // dump.cs:919260
+        public const int FIGHTTYPE_WARRIOR_ELIPETRO                     =  134225937; // dump.cs:919261
+        public const int FIGHTTYPE_WARRIOR_ELIRIDE                      =  134225940; // dump.cs:919262
+        public const int FIGHTTYPE_WARRIOR_ELICANNONFODDER              =  134225941; // dump.cs:919263
+        public const int FIGHTTYPE_WARRIOR_ELIPART                      =  134225942; // dump.cs:919264
+        public const int FIGHTTYPE_WARRIOR_BOSSSTAT                     =  134234381; // dump.cs:919265
+        public const int FIGHTTYPE_WARRIOR_BOSSDM                       =  134234637; // dump.cs:919266
+        public const int FIGHTTYPE_WARRIOR_BOSSCANNON                   =  134235149; // dump.cs:919267
 
         // --- Chest — boxes / golden cups / event chests (10) ---
-        public const int FIGHTTYPE_NWARRIOR_NPC_ITEMBOX                 =   33554433; // dump.cs:918590
-        public const int FIGHTTYPE_NWARRIOR_NPC_PASSBOX                 =   33554436; // dump.cs:918593
-        public const int FIGHTTYPE_NWARRIOR_NPC_LOCKEDBOX               =   33554438; // dump.cs:918595
-        public const int FIGHTTYPE_NWARRIOR_NPC_MAGICBOX                =   33554440; // dump.cs:918597
-        public const int FIGHTTYPE_NWARRIOR_NPC_EVENT                   =   33554441; // dump.cs:918598 (model 5527 "NPC事件" - no marker/class, stays a container [OPEN])
-        public const int FIGHTTYPE_NWARRIOR_NPC_INITBOX                 =   33554444; // dump.cs:918600
-        public const int FIGHTTYPE_NWARRIOR_NPC_GOLDENCUP               =   33554437; // dump.cs:918594
-        public const int FIGHTTYPE_NWARRIOR_NPC_LIMITGOLDENCUP          =   33554453; // dump.cs:918609
-        public const int FIGHTTYPE_NWARRIOR_NPC_RAREGOLDENCUP           =   33554455; // dump.cs:918611
-        public const int FIGHTTYPE_NWARRIOR_NPC_EXCHANGEGOLDENCUP       =   33554468; // dump.cs:918615
+        public const int FIGHTTYPE_NWARRIOR_NPC_ITEMBOX                 =   33554433; // dump.cs:919340
+        public const int FIGHTTYPE_NWARRIOR_NPC_PASSBOX                 =   33554436; // dump.cs:919343
+        public const int FIGHTTYPE_NWARRIOR_NPC_LOCKEDBOX               =   33554438; // dump.cs:919345
+        public const int FIGHTTYPE_NWARRIOR_NPC_MAGICBOX                =   33554440; // dump.cs:919347
+        public const int FIGHTTYPE_NWARRIOR_NPC_EVENT                   =   33554441; // dump.cs:919348 (model 5527 "NPC事件" - no marker/class, stays a container [OPEN])
+        public const int FIGHTTYPE_NWARRIOR_NPC_INITBOX                 =   33554444; // dump.cs:919350
+        public const int FIGHTTYPE_NWARRIOR_NPC_GOLDENCUP               =   33554437; // dump.cs:919344
+        public const int FIGHTTYPE_NWARRIOR_NPC_LIMITGOLDENCUP          =   33554453; // dump.cs:919359
+        public const int FIGHTTYPE_NWARRIOR_NPC_RAREGOLDENCUP           =   33554455; // dump.cs:919361
+        public const int FIGHTTYPE_NWARRIOR_NPC_EXCHANGEGOLDENCUP       =   33554468; // dump.cs:919365
 
         // --- Npc — every interactive NPC entity (19) ---
         // v0.23.0: all 19 settled interactable NPC FightTypes (docs/evidence/npc-ui-evidence.md 2.2). Props that are
         // interactive but not people (campfire / elevator / car / cannon / hookrope) stay Other below; chests
         // and transfer points stay Chest / Portal.
-        public const int FIGHTTYPE_NWARRIOR_NPC_SHOP                    =   33554435; // dump.cs:918592 行脚商 (objsignal 1203)
-        public const int FIGHTTYPE_NWARRIOR_NPC_SMITH                   =   33554439; // dump.cs:918596 工匠 (objsignal 1204)
-        public const int FIGHTTYPE_NWARRIOR_NPC_REFRESH                 =   33554448; // dump.cs:918604 刷新NPC (objsignal 1211)
-        public const int FIGHTTYPE_NWARRIOR_NPC_BENEDICTION             =   33554450; // dump.cs:918606 灵佑使 (objsignal 1212)
-        public const int FIGHTTYPE_NWARRIOR_NPC_GSCASHSHOP              =   33554451; // dump.cs:918607 奇货商 (objsignal 1213)
-        public const int FIGHTTYPE_NWARRIOR_NPC_RELIC                   =   33554456; // dump.cs:918612 秘卷商店 (OCRelicShopNpc; no marker row [OPEN])
-        public const int FIGHTTYPE_NWARRIOR_NPC_WEAPONSTORE             =   33554457; // dump.cs:918613 神兵宝库 (objsignal 1217)
-        public const int FIGHTTYPE_NWARRIOR_NPC_TASKNPC                 =   33554467; // dump.cs:918614 训练大师 (objsignal 1218)
-        public const int FIGHTTYPE_NWARRIOR_NPC_PETSHOP                 =   33554470; // dump.cs:918617 妖灵商人 (objsignal 1222)
-        public const int FIGHTTYPE_NWARRIOR_NPC_RELICROLLBOX            =   33554471; // dump.cs:918618 星光使 (objsignal 1224)
-        public const int FIGHTTYPE_NWARRIOR_NPC_RELICLOTTERY            =   33554472; // dump.cs:918619 抽奖商人 (objsignal 1225)
-        public const int FIGHTTYPE_NWARRIOR_NPC_WANDSHOP                =   33554473; // dump.cs:918620 令牌商人 (objsignal 1230)
-        public const int FIGHTTYPE_NWARRIOR_NPC_DICESHOP                =   33554474; // dump.cs:918621 鸿运商人 (objsignal 1231)
-        public const int FIGHTTYPE_NWARRIOR_NPC_S7SHOP                  =   33554475; // dump.cs:918622 符石商人 (objsignal 1233)
-        public const int FIGHTTYPE_NWARRIOR_NPC_S8SHOP                  =   33554476; // dump.cs:918623 魂坠商人 (objsignal 1236)
-        public const int FIGHTTYPE_NWARRIOR_NPC_S8TASKNPC               =   33554477; // dump.cs:918624 S8任务NPC (fightnpc 1076)
-        public const int FIGHTTYPE_NWARRIOR_NPC_REFRESHEVENT            =   33554478; // dump.cs:918625 刷新事件 (pairs with REFRESH; no own marker [OPEN])
-        public const int FIGHTTYPE_NWARRIOR_NPC_S9SHOP                  =   33554479; // dump.cs:918626 S9赛季商人 (objsignal 1237)
-        public const int FIGHTTYPE_NWARRIOR_NPC_ROOMCHALLENGE           =   33554449; // dump.cs:918605 房间挑战 (OCRoomChallegeBoxNpc has GetInteractMsg/SetChallengeState)
+        public const int FIGHTTYPE_NWARRIOR_NPC_SHOP                    =   33554435; // dump.cs:919342 行脚商 (objsignal 1203)
+        public const int FIGHTTYPE_NWARRIOR_NPC_SMITH                   =   33554439; // dump.cs:919346 工匠 (objsignal 1204)
+        public const int FIGHTTYPE_NWARRIOR_NPC_REFRESH                 =   33554448; // dump.cs:919354 刷新NPC (objsignal 1211)
+        public const int FIGHTTYPE_NWARRIOR_NPC_BENEDICTION             =   33554450; // dump.cs:919356 灵佑使 (objsignal 1212)
+        public const int FIGHTTYPE_NWARRIOR_NPC_GSCASHSHOP              =   33554451; // dump.cs:919357 奇货商 (objsignal 1213)
+        public const int FIGHTTYPE_NWARRIOR_NPC_RELIC                   =   33554456; // dump.cs:919362 秘卷商店 (OCRelicShopNpc; no marker row [OPEN])
+        public const int FIGHTTYPE_NWARRIOR_NPC_WEAPONSTORE             =   33554457; // dump.cs:919363 神兵宝库 (objsignal 1217)
+        public const int FIGHTTYPE_NWARRIOR_NPC_TASKNPC                 =   33554467; // dump.cs:919364 训练大师 (objsignal 1218)
+        public const int FIGHTTYPE_NWARRIOR_NPC_PETSHOP                 =   33554470; // dump.cs:919367 妖灵商人 (objsignal 1222)
+        public const int FIGHTTYPE_NWARRIOR_NPC_RELICROLLBOX            =   33554471; // dump.cs:919368 星光使 (objsignal 1224)
+        public const int FIGHTTYPE_NWARRIOR_NPC_RELICLOTTERY            =   33554472; // dump.cs:919369 抽奖商人 (objsignal 1225)
+        public const int FIGHTTYPE_NWARRIOR_NPC_WANDSHOP                =   33554473; // dump.cs:919370 令牌商人 (objsignal 1230)
+        public const int FIGHTTYPE_NWARRIOR_NPC_DICESHOP                =   33554474; // dump.cs:919371 鸿运商人 (objsignal 1231)
+        public const int FIGHTTYPE_NWARRIOR_NPC_S7SHOP                  =   33554475; // dump.cs:919372 符石商人 (objsignal 1233)
+        public const int FIGHTTYPE_NWARRIOR_NPC_S8SHOP                  =   33554476; // dump.cs:919373 魂坠商人 (objsignal 1236)
+        public const int FIGHTTYPE_NWARRIOR_NPC_S8TASKNPC               =   33554477; // dump.cs:919374 S8任务NPC (fightnpc 1076)
+        public const int FIGHTTYPE_NWARRIOR_NPC_REFRESHEVENT            =   33554478; // dump.cs:919375 刷新事件 (pairs with REFRESH; no own marker [OPEN])
+        public const int FIGHTTYPE_NWARRIOR_NPC_S9SHOP                  =   33554479; // dump.cs:919376 S9赛季商人 (objsignal 1237)
+        public const int FIGHTTYPE_NWARRIOR_NPC_ROOMCHALLENGE           =   33554449; // dump.cs:919355 房间挑战 (OCRoomChallegeBoxNpc has GetInteractMsg/SetChallengeState)
 
         // --- Drop — dropped items (NWARRIOR_DROP_*) (39) ---
-        public const int FIGHTTYPE_NWARRIOR_DROP_EQUIP                  =   16777217; // dump.cs:918548
-        public const int FIGHTTYPE_NWARRIOR_DROP_DRUG                   =   16777218; // dump.cs:918549
-        public const int FIGHTTYPE_NWARRIOR_DROP_BULLET                 =   16777219; // dump.cs:918550
-        public const int FIGHTTYPE_NWARRIOR_DROP_CASH                   =   16777220; // dump.cs:918551
-        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC                  =   16777221; // dump.cs:918552
-        public const int FIGHTTYPE_NWARRIOR_DROP_TRIGGER                =   16777222; // dump.cs:918553
-        public const int FIGHTTYPE_NWARRIOR_DROP_KEY                    =   16777223; // dump.cs:918554
-        public const int FIGHTTYPE_NWARRIOR_DROP_GRAPHPAPER             =   16777224; // dump.cs:918555
-        public const int FIGHTTYPE_NWARRIOR_DROP_GSCASH                 =   16777225; // dump.cs:918556
-        public const int FIGHTTYPE_NWARRIOR_DROP_KEYITEM                =   16777226; // dump.cs:918557
-        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC_CURSE            =   16777227; // dump.cs:918558
-        public const int FIGHTTYPE_NWARRIOR_DROP_TREASURE_DEAD          =   16777228; // dump.cs:918559
-        public const int FIGHTTYPE_NWARRIOR_DROP_DEMON                  =   16777229; // dump.cs:918560
-        public const int FIGHTTYPE_NWARRIOR_DROP_RELIFE                 =   16777230; // dump.cs:918561
-        public const int FIGHTTYPE_NWARRIOR_DROP_RAREITEM               =   16777232; // dump.cs:918562
-        public const int FIGHTTYPE_NWARRIOR_DROP_AXE                    =   16777233; // dump.cs:918563
-        public const int FIGHTTYPE_NWARRIOR_DROP_ENCHANTING_BULLET      =   16777234; // dump.cs:918564
-        public const int FIGHTTYPE_NWARRIOR_DROP_MAGIC_POWER            =   16777235; // dump.cs:918565
-        public const int FIGHTTYPE_NWARRIOR_DROP_INKBEAD                =   16777236; // dump.cs:918566
-        public const int FIGHTTYPE_NWARRIOR_DROP_DEVICECOMP             =   16777237; // dump.cs:918567
-        public const int FIGHTTYPE_NWARRIOR_DROP_PETEGG                 =   16777238; // dump.cs:918568
-        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC_BLANK            =   16777239; // dump.cs:918569
-        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC_MYSTERY          =   16777240; // dump.cs:918570
-        public const int FIGHTTYPE_NWARRIOR_DROP_MAGIC_WAND             =   16777241; // dump.cs:918571
-        public const int FIGHTTYPE_NWARRIOR_DROP_WANDCOMP               =   16777242; // dump.cs:918572
-        public const int FIGHTTYPE_NWARRIOR_DROP_DICE                   =   16777244; // dump.cs:918573
-        public const int FIGHTTYPE_NWARRIOR_DROP_DICESELECTIONPACKET    =   16777246; // dump.cs:918574
-        public const int FIGHTTYPE_NWARRIOR_DROP_S7MODULE               =   16777248; // dump.cs:918575
-        public const int FIGHTTYPE_NWARRIOR_DROP_S7CRYSTAL              =   16777249; // dump.cs:918576
-        public const int FIGHTTYPE_NWARRIOR_DROP_SUMMONSOUL             =   16777250; // dump.cs:918577
-        public const int FIGHTTYPE_NWARRIOR_DROP_S8THIRDITEM            =   16777251; // dump.cs:918578
-        public const int FIGHTTYPE_NWARRIOR_DROP_S8GEMITEM              =   16777252; // dump.cs:918579
-        public const int FIGHTTYPE_NWARRIOR_DROP_DOG_MEDAL              =   16777253; // dump.cs:918580
-        public const int FIGHTTYPE_NWARRIOR_DROP_S9TALISMAN             =   16777254; // dump.cs:918581
-        public const int FIGHTTYPE_NWARRIOR_DROP_S9_SEAL                =   16777255; // dump.cs:918582
-        public const int FIGHTTYPE_NWARRIOR_DROP_S9SEAL_CHOOSE          =   16777256; // dump.cs:918583
-        public const int FIGHTTYPE_NWARRIOR_DROP_FAKEECOMMON            =   16777469; // dump.cs:918584
-        public const int FIGHTTYPE_NWARRIOR_DROP_FAKEERELIC             =   16777470; // dump.cs:918585
-        public const int FIGHTTYPE_NWARRIOR_DROP_FAKEEQUIP              =   16777471; // dump.cs:918586
+        public const int FIGHTTYPE_NWARRIOR_DROP_EQUIP                  =   16777217; // dump.cs:919298
+        public const int FIGHTTYPE_NWARRIOR_DROP_DRUG                   =   16777218; // dump.cs:919299
+        public const int FIGHTTYPE_NWARRIOR_DROP_BULLET                 =   16777219; // dump.cs:919300
+        public const int FIGHTTYPE_NWARRIOR_DROP_CASH                   =   16777220; // dump.cs:919301
+        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC                  =   16777221; // dump.cs:919302
+        public const int FIGHTTYPE_NWARRIOR_DROP_TRIGGER                =   16777222; // dump.cs:919303
+        public const int FIGHTTYPE_NWARRIOR_DROP_KEY                    =   16777223; // dump.cs:919304
+        public const int FIGHTTYPE_NWARRIOR_DROP_GRAPHPAPER             =   16777224; // dump.cs:919305
+        public const int FIGHTTYPE_NWARRIOR_DROP_GSCASH                 =   16777225; // dump.cs:919306
+        public const int FIGHTTYPE_NWARRIOR_DROP_KEYITEM                =   16777226; // dump.cs:919307
+        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC_CURSE            =   16777227; // dump.cs:919308
+        public const int FIGHTTYPE_NWARRIOR_DROP_TREASURE_DEAD          =   16777228; // dump.cs:919309
+        public const int FIGHTTYPE_NWARRIOR_DROP_DEMON                  =   16777229; // dump.cs:919310
+        public const int FIGHTTYPE_NWARRIOR_DROP_RELIFE                 =   16777230; // dump.cs:919311
+        public const int FIGHTTYPE_NWARRIOR_DROP_RAREITEM               =   16777232; // dump.cs:919312
+        public const int FIGHTTYPE_NWARRIOR_DROP_AXE                    =   16777233; // dump.cs:919313
+        public const int FIGHTTYPE_NWARRIOR_DROP_ENCHANTING_BULLET      =   16777234; // dump.cs:919314
+        public const int FIGHTTYPE_NWARRIOR_DROP_MAGIC_POWER            =   16777235; // dump.cs:919315
+        public const int FIGHTTYPE_NWARRIOR_DROP_INKBEAD                =   16777236; // dump.cs:919316
+        public const int FIGHTTYPE_NWARRIOR_DROP_DEVICECOMP             =   16777237; // dump.cs:919317
+        public const int FIGHTTYPE_NWARRIOR_DROP_PETEGG                 =   16777238; // dump.cs:919318
+        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC_BLANK            =   16777239; // dump.cs:919319
+        public const int FIGHTTYPE_NWARRIOR_DROP_RELIC_MYSTERY          =   16777240; // dump.cs:919320
+        public const int FIGHTTYPE_NWARRIOR_DROP_MAGIC_WAND             =   16777241; // dump.cs:919321
+        public const int FIGHTTYPE_NWARRIOR_DROP_WANDCOMP               =   16777242; // dump.cs:919322
+        public const int FIGHTTYPE_NWARRIOR_DROP_DICE                   =   16777244; // dump.cs:919323
+        public const int FIGHTTYPE_NWARRIOR_DROP_DICESELECTIONPACKET    =   16777246; // dump.cs:919324
+        public const int FIGHTTYPE_NWARRIOR_DROP_S7MODULE               =   16777248; // dump.cs:919325
+        public const int FIGHTTYPE_NWARRIOR_DROP_S7CRYSTAL              =   16777249; // dump.cs:919326
+        public const int FIGHTTYPE_NWARRIOR_DROP_SUMMONSOUL             =   16777250; // dump.cs:919327
+        public const int FIGHTTYPE_NWARRIOR_DROP_S8THIRDITEM            =   16777251; // dump.cs:919328
+        public const int FIGHTTYPE_NWARRIOR_DROP_S8GEMITEM              =   16777252; // dump.cs:919329
+        public const int FIGHTTYPE_NWARRIOR_DROP_DOG_MEDAL              =   16777253; // dump.cs:919330
+        public const int FIGHTTYPE_NWARRIOR_DROP_S9TALISMAN             =   16777254; // dump.cs:919331
+        public const int FIGHTTYPE_NWARRIOR_DROP_S9_SEAL                =   16777255; // dump.cs:919332
+        public const int FIGHTTYPE_NWARRIOR_DROP_S9SEAL_CHOOSE          =   16777256; // dump.cs:919333
+        public const int FIGHTTYPE_NWARRIOR_DROP_FAKEECOMMON            =   16777469; // dump.cs:919334
+        public const int FIGHTTYPE_NWARRIOR_DROP_FAKEERELIC             =   16777470; // dump.cs:919335
+        public const int FIGHTTYPE_NWARRIOR_DROP_FAKEEQUIP              =   16777471; // dump.cs:919336
 
         // --- Portal — usable transfer NPCs (3) ---
-        public const int FIGHTTYPE_NWARRIOR_NPC_TRANSFER                =   33554434; // dump.cs:918591
-        public const int FIGHTTYPE_NWARRIOR_NPC_TRANSFERPOS             =   33554452; // dump.cs:918608
-        public const int FIGHTTYPE_NWARRIOR_NPC_CONNECTTRANSFER         =   33554454; // dump.cs:918610
+        public const int FIGHTTYPE_NWARRIOR_NPC_TRANSFER                =   33554434; // dump.cs:919341
+        public const int FIGHTTYPE_NWARRIOR_NPC_TRANSFERPOS             =   33554452; // dump.cs:919358
+        public const int FIGHTTYPE_NWARRIOR_NPC_CONNECTTRANSFER         =   33554454; // dump.cs:919360
 
         // --- Other — known but not ESP-interesting (structures, traps, summons, devices, pets, interactive props) (80) ---
-        public const int FIGHTTYPE_WARRIOR_BUILD                        =  268435456; // dump.cs:918398
-        public const int FIGHTTYPE_WARRIOR_BUILD_TRAP                   =  268435968; // dump.cs:918409
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE                     =  268435712; // dump.cs:918408
+        public const int FIGHTTYPE_WARRIOR_BUILD                        =  268435456; // dump.cs:919148
+        public const int FIGHTTYPE_WARRIOR_BUILD_TRAP                   =  268435968; // dump.cs:919159
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE                     =  268435712; // dump.cs:919158
         // Re-mapped from Portal 2026-10-09: generic scenery obstacle (jars/pots etc.), not a transfer point.
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_NORMAL              =  268435713; // dump.cs:918412
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_CTRLGATE            =  268435714; // dump.cs:918413
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_BUNKER              =  268435715; // dump.cs:918414
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_VICCTRL             =  268435716; // dump.cs:918415
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_SIMCTRL             =  268435717; // dump.cs:918416
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_TRANGATE            =  268435718; // dump.cs:918417
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_TRIDESTROY          =  268435719; // dump.cs:918418
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_NORMAL              =  268435713; // dump.cs:919162
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_CTRLGATE            =  268435714; // dump.cs:919163
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_BUNKER              =  268435715; // dump.cs:919164
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_VICCTRL             =  268435716; // dump.cs:919165
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_SIMCTRL             =  268435717; // dump.cs:919166
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_TRANGATE            =  268435718; // dump.cs:919167
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_TRIDESTROY          =  268435719; // dump.cs:919168
         // Re-mapped from Portal 2026-10-09: static gate/structure, not a usable transfer point.
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_STATICTRAN          =  268435720; // dump.cs:918419
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_SLIDEDOOR           =  268435721; // dump.cs:918420
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_BROKENPILLAR        =  268435728; // dump.cs:918421
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_LVTRIDESTORY        =  268435729; // dump.cs:918422
-        public const int FIGHTTYPE_WARRIOR_OBSTACLE_HINDER              =  268435730; // dump.cs:918423
-        public const int FIGHTTYPE_WARRIOR_TRAP_NORMAL                  =  268435969; // dump.cs:918425
-        public const int FIGHTTYPE_WARRIOR_TRAP_STONE                   =  268435970; // dump.cs:918426
-        public const int FIGHTTYPE_WARRIOR_TRAP_SMASH                   =  268435971; // dump.cs:918427
-        public const int FIGHTTYPE_WARRIOR_TRAP_UPSTONE                 =  268435972; // dump.cs:918428
-        public const int FIGHTTYPE_WARRIOR_TRAP_ROTATEPILLAR            =  268435973; // dump.cs:918429
-        public const int FIGHTTYPE_WARRIOR_TRAP_VENT                    =  268435974; // dump.cs:918430
-        public const int FIGHTTYPE_WARRIOR_TRAP_MOVEPLANE               =  268435975; // dump.cs:918431
-        public const int FIGHTTYPE_WARRIOR_TRAP_FAKERPLANK              =  268435976; // dump.cs:918432
-        public const int FIGHTTYPE_WARRIOR_TRAP_THUNDERBUCKET           =  268435977; // dump.cs:918433
-        public const int FIGHTTYPE_WARRIOR_AIRWALL_PHY                  =  268436481; // dump.cs:918434
-        public const int FIGHTTYPE_WARRIOR_STONEPILLAR                  =  268436482; // dump.cs:918435
-        public const int FIGHTTYPE_WARRIOR_PERFORM_BUILD                =  268436483; // dump.cs:918436
-        public const int FIGHTTYPE_WARRIOR_LUOHOU_PILLAR                =  268436484; // dump.cs:918437
-        public const int FIGHTTYPE_WARRIOR_FANGJIANBEI                  =  268436485; // dump.cs:918438
-        public const int FIGHTTYPE_WARRIOR_MONSTERBUILD                 =  268436486; // dump.cs:918439
-        public const int FIGHTTYPE_WARRIOR_GEYSER                       =  268436487; // dump.cs:918440
-        public const int FIGHTTYPE_WARRIOR_MONSTERHINDER                =  268436488; // dump.cs:918441
-        public const int FIGHTTYPE_WARRIOR_MONSTERNOPHYRHINDER          =  268436489; // dump.cs:918442
-        public const int FIGHTTYPE_WARRIOR_MOVEBUILD                    =  268436496; // dump.cs:918443
-        public const int FIGHTTYPE_WARRIOR_SPECIAL                      =  268436480; // dump.cs:918410
-        public const int FIGHTTYPE_WARRIOR_PROTEGE                      =  268437504; // dump.cs:918411
-        public const int FIGHTTYPE_WARRIOR_PROTEGE_NORMAL               =  268437505; // dump.cs:918444
-        public const int FIGHTTYPE_WARRIOR_SUMMON                       =   67108864; // dump.cs:918400
-        public const int FIGHTTYPE_WARRIOR_GRENADE                      =   67108865; // dump.cs:918518
-        public const int FIGHTTYPE_WARRIOR_ENTITYEFFECT                 =   67108866; // dump.cs:918519
-        public const int FIGHTTYPE_WARRIOR_PERFORM                      =   67108867; // dump.cs:918520
-        public const int FIGHTTYPE_WARRIOR_SUMMONBUILD                  =   67108868; // dump.cs:918521
-        public const int FIGHTTYPE_WARRIOR_CIRCLE                       =   67108869; // dump.cs:918522
-        public const int FIGHTTYPE_WARRIOR_BODYPART                     =   67108870; // dump.cs:918523
-        public const int FIGHTTYPE_WARRIOR_INKWALL                      =   67108871; // dump.cs:918524
-        public const int FIGHTTYPE_WARRIOR_BEACON                       =   67108872; // dump.cs:918525
-        public const int FIGHTTYPE_WARRIOR_INCUBATOR                    =   67108873; // dump.cs:918526
-        public const int FIGHTTYPE_WARRIOR_SUMMON_BARRIER               =   67108880; // dump.cs:918527
-        public const int FIGHTTYPE_WARRIOR_SUMMON_SEED                  =   67108881; // dump.cs:918528
-        public const int FIGHTTYPE_WARRIOR_MONSTERBEACON                =   67108874; // dump.cs:918529
-        public const int FIGHTTYPE_WARRIOR_MOVEEFFECT                   =   67108875; // dump.cs:918530
-        public const int FIGHTTYPE_WARRIOR_PHYSXENTITYEFFECT            =   67108876; // dump.cs:918531
-        public const int FIGHTTYPE_WARRIOR_BARRIER                      =   67108877; // dump.cs:918532
-        public const int FIGHTTYPE_WARRIOR_SCENEQUERY_ENTITYEFFECT      =   67108878; // dump.cs:918533
-        public const int FIGHTTYPE_WARRIOR_NOPHYSMOVEEFFECT             =   67108879; // dump.cs:918534
-        public const int FIGHTTYPE_WARRIOR_SUMMON_AIRFOLLOWEFFECT       =   67108882; // dump.cs:918535
-        public const int FIGHTTYPE_WARRIOR_SUMMON_PHYXAIRFOLLOWEFFECT   =   67108883; // dump.cs:918536
-        public const int FIGHTTYPE_WARRIOR_SUMMON_JAVELIN               =   67108884; // dump.cs:918537
-        public const int FIGHTTYPE_WARRIOR_SUMMON_GROUNDFOLLOW          =   67108885; // dump.cs:918538
-        public const int FIGHTTYPE_WARRIOR_SUMMON_FIREDRAGON_POISONOUSFOG =   67108886; // dump.cs:918539
-        public const int FIGHTTYPE_WARRIOR_SERVANT                      =    1048576; // dump.cs:918401
-        public const int FIGHTTYPE_WARRIOR_MECH                         =    1048577; // dump.cs:918540
-        public const int FIGHTTYPE_WARRIOR_PLANT                        =    1048578; // dump.cs:918541
-        public const int FIGHTTYPE_WARRIOR_SPARE                        =    1048579; // dump.cs:918542
-        public const int FIGHTTYPE_WARRIOR_DEVICE                       =    2097152; // dump.cs:918402
-        public const int FIGHTTYPE_WARRIOR_DEVICE_POISON                =    2097153; // dump.cs:918543
-        public const int FIGHTTYPE_WARRIOR_DEVICE_TURRET                =    2097154; // dump.cs:918544
-        public const int FIGHTTYPE_WARRIOR_DEVICE_BARRIER               =    2097155; // dump.cs:918545
-        public const int FIGHTTYPE_WARRIOR_DEVICE_BARRIER_DYNAMIC       =    2097156; // dump.cs:918546
-        public const int FIGHTTYPE_WARRIOR_DEVICE_BARRIER_PART          =    2097407; // dump.cs:918547
-        public const int FIGHTTYPE_WARRIOR_PET                          =    4194304; // dump.cs:918403
-        public const int FIGHTTYPE_WARRIOR_PET_MINI                     =    4194305; // dump.cs:918587
-        public const int FIGHTTYPE_WARRIOR_PET_MINICLONE                =    4194306; // dump.cs:918588
-        public const int FIGHTTYPE_WARRIOR_PET_HEROSIDE                 =    4194307; // dump.cs:918589
-        public const int FIGHTTYPE_NWARRIOR_NPC                         =   33554432; // dump.cs:918404
-        public const int FIGHTTYPE_NWARRIOR_NPC_CAMPFIRE                =   33554443; // dump.cs:918599 篝火 (rest site, not an NPC to talk to)
-        public const int FIGHTTYPE_NWARRIOR_NPC_ELEVATOR                =   33554445; // dump.cs:918601
-        public const int FIGHTTYPE_NWARRIOR_NPC_CAR                     =   33554446; // dump.cs:918602 推车 (transport prop)
-        public const int FIGHTTYPE_NWARRIOR_NPC_CANNON                  =   33554447; // dump.cs:918603 破盾弩炮
-        public const int FIGHTTYPE_NWARRIOR_NPC_HOOKROPE                =   33554469; // dump.cs:918616 滑索
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_STATICTRAN          =  268435720; // dump.cs:919169
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_SLIDEDOOR           =  268435721; // dump.cs:919170
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_BROKENPILLAR        =  268435728; // dump.cs:919171
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_LVTRIDESTORY        =  268435729; // dump.cs:919172
+        public const int FIGHTTYPE_WARRIOR_OBSTACLE_HINDER              =  268435730; // dump.cs:919173
+        public const int FIGHTTYPE_WARRIOR_TRAP_NORMAL                  =  268435969; // dump.cs:919175
+        public const int FIGHTTYPE_WARRIOR_TRAP_STONE                   =  268435970; // dump.cs:919176
+        public const int FIGHTTYPE_WARRIOR_TRAP_SMASH                   =  268435971; // dump.cs:919177
+        public const int FIGHTTYPE_WARRIOR_TRAP_UPSTONE                 =  268435972; // dump.cs:919178
+        public const int FIGHTTYPE_WARRIOR_TRAP_ROTATEPILLAR            =  268435973; // dump.cs:919179
+        public const int FIGHTTYPE_WARRIOR_TRAP_VENT                    =  268435974; // dump.cs:919180
+        public const int FIGHTTYPE_WARRIOR_TRAP_MOVEPLANE               =  268435975; // dump.cs:919181
+        public const int FIGHTTYPE_WARRIOR_TRAP_FAKERPLANK              =  268435976; // dump.cs:919182
+        public const int FIGHTTYPE_WARRIOR_TRAP_THUNDERBUCKET           =  268435977; // dump.cs:919183
+        public const int FIGHTTYPE_WARRIOR_AIRWALL_PHY                  =  268436481; // dump.cs:919184
+        public const int FIGHTTYPE_WARRIOR_STONEPILLAR                  =  268436482; // dump.cs:919185
+        public const int FIGHTTYPE_WARRIOR_PERFORM_BUILD                =  268436483; // dump.cs:919186
+        public const int FIGHTTYPE_WARRIOR_LUOHOU_PILLAR                =  268436484; // dump.cs:919187
+        public const int FIGHTTYPE_WARRIOR_FANGJIANBEI                  =  268436485; // dump.cs:919188
+        public const int FIGHTTYPE_WARRIOR_MONSTERBUILD                 =  268436486; // dump.cs:919189
+        public const int FIGHTTYPE_WARRIOR_GEYSER                       =  268436487; // dump.cs:919190
+        public const int FIGHTTYPE_WARRIOR_MONSTERHINDER                =  268436488; // dump.cs:919191
+        public const int FIGHTTYPE_WARRIOR_MONSTERNOPHYRHINDER          =  268436489; // dump.cs:919192
+        public const int FIGHTTYPE_WARRIOR_MOVEBUILD                    =  268436496; // dump.cs:919193
+        public const int FIGHTTYPE_WARRIOR_SPECIAL                      =  268436480; // dump.cs:919160
+        public const int FIGHTTYPE_WARRIOR_PROTEGE                      =  268437504; // dump.cs:919161
+        public const int FIGHTTYPE_WARRIOR_PROTEGE_NORMAL               =  268437505; // dump.cs:919194
+        public const int FIGHTTYPE_WARRIOR_SUMMON                       =   67108864; // dump.cs:919150
+        public const int FIGHTTYPE_WARRIOR_GRENADE                      =   67108865; // dump.cs:919268
+        public const int FIGHTTYPE_WARRIOR_ENTITYEFFECT                 =   67108866; // dump.cs:919269
+        public const int FIGHTTYPE_WARRIOR_PERFORM                      =   67108867; // dump.cs:919270
+        public const int FIGHTTYPE_WARRIOR_SUMMONBUILD                  =   67108868; // dump.cs:919271
+        public const int FIGHTTYPE_WARRIOR_CIRCLE                       =   67108869; // dump.cs:919272
+        public const int FIGHTTYPE_WARRIOR_BODYPART                     =   67108870; // dump.cs:919273
+        public const int FIGHTTYPE_WARRIOR_INKWALL                      =   67108871; // dump.cs:919274
+        public const int FIGHTTYPE_WARRIOR_BEACON                       =   67108872; // dump.cs:919275
+        public const int FIGHTTYPE_WARRIOR_INCUBATOR                    =   67108873; // dump.cs:919276
+        public const int FIGHTTYPE_WARRIOR_SUMMON_BARRIER               =   67108880; // dump.cs:919277
+        public const int FIGHTTYPE_WARRIOR_SUMMON_SEED                  =   67108881; // dump.cs:919278
+        public const int FIGHTTYPE_WARRIOR_MONSTERBEACON                =   67108874; // dump.cs:919279
+        public const int FIGHTTYPE_WARRIOR_MOVEEFFECT                   =   67108875; // dump.cs:919280
+        public const int FIGHTTYPE_WARRIOR_PHYSXENTITYEFFECT            =   67108876; // dump.cs:919281
+        public const int FIGHTTYPE_WARRIOR_BARRIER                      =   67108877; // dump.cs:919282
+        public const int FIGHTTYPE_WARRIOR_SCENEQUERY_ENTITYEFFECT      =   67108878; // dump.cs:919283
+        public const int FIGHTTYPE_WARRIOR_NOPHYSMOVEEFFECT             =   67108879; // dump.cs:919284
+        public const int FIGHTTYPE_WARRIOR_SUMMON_AIRFOLLOWEFFECT       =   67108882; // dump.cs:919285
+        public const int FIGHTTYPE_WARRIOR_SUMMON_PHYAIRFOLLOWEFFECT   =   67108883; // dump.cs:919286
+        public const int FIGHTTYPE_WARRIOR_SUMMON_JAVELIN               =   67108884; // dump.cs:919287
+        public const int FIGHTTYPE_WARRIOR_SUMMON_GROUNDFOLLOW          =   67108885; // dump.cs:919288
+        public const int FIGHTTYPE_WARRIOR_SUMMON_FIREDRAGON_POISONOUSFOG =   67108886; // dump.cs:919289
+        public const int FIGHTTYPE_WARRIOR_SERVANT                      =    1048576; // dump.cs:919151
+        public const int FIGHTTYPE_WARRIOR_MECH                         =    1048577; // dump.cs:919290
+        public const int FIGHTTYPE_WARRIOR_PLANT                        =    1048578; // dump.cs:919291
+        public const int FIGHTTYPE_WARRIOR_SPARE                        =    1048579; // dump.cs:919292
+        public const int FIGHTTYPE_WARRIOR_DEVICE                       =    2097152; // dump.cs:919152
+        public const int FIGHTTYPE_WARRIOR_DEVICE_POISON                =    2097153; // dump.cs:919293
+        public const int FIGHTTYPE_WARRIOR_DEVICE_TURRET                =    2097154; // dump.cs:919294
+        public const int FIGHTTYPE_WARRIOR_DEVICE_BARRIER               =    2097155; // dump.cs:919295
+        public const int FIGHTTYPE_WARRIOR_DEVICE_BARRIER_DYNAMIC       =    2097156; // dump.cs:919296
+        public const int FIGHTTYPE_WARRIOR_DEVICE_BARRIER_PART          =    2097407; // dump.cs:919297
+        public const int FIGHTTYPE_WARRIOR_PET                          =    4194304; // dump.cs:919153
+        public const int FIGHTTYPE_WARRIOR_PET_MINI                     =    4194305; // dump.cs:919337
+        public const int FIGHTTYPE_WARRIOR_PET_MINICLONE                =    4194306; // dump.cs:919338
+        public const int FIGHTTYPE_WARRIOR_PET_HEROSIDE                 =    4194307; // dump.cs:919339
+        public const int FIGHTTYPE_NWARRIOR_NPC                         =   33554432; // dump.cs:919154
+        public const int FIGHTTYPE_NWARRIOR_NPC_CAMPFIRE                =   33554443; // dump.cs:919349 篝火 (rest site, not an NPC to talk to)
+        public const int FIGHTTYPE_NWARRIOR_NPC_ELEVATOR                =   33554445; // dump.cs:919351
+        public const int FIGHTTYPE_NWARRIOR_NPC_CAR                     =   33554446; // dump.cs:919352 推车 (transport prop)
+        public const int FIGHTTYPE_NWARRIOR_NPC_CANNON                  =   33554447; // dump.cs:919353 破盾弩炮
+        public const int FIGHTTYPE_NWARRIOR_NPC_HOOKROPE                =   33554469; // dump.cs:919366 滑索
 
         // --- None — hero/teammates/masks/classifiers (never drawn) (28) ---
-        public const int FIGHTTYPE_WARRIOR_HERO                         =  536870912; // dump.cs:918397
-        public const int FIGHTTYPE_WARRIOR_FAKER_HERO                   =  536870913; // dump.cs:918406
-        public const int FIGHTTYPE_WARRIOR_FAKER_TEAMER                 =  536870914; // dump.cs:918407
-        public const int FIGHTTYPE_NWARRIOR_DROP                        =   16777216; // dump.cs:918405
-        public const int FIGHTTYPE_MONSTER_TYPE_MASK                    =  134279168; // dump.cs:918445
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_MASK                =        255; // dump.cs:918449
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_DURABILITY          =         23; // dump.cs:918424
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_BADGER              =          1; // dump.cs:918450
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_SMANEAR             =          2; // dump.cs:918451
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_SMAFAR              =          3; // dump.cs:918452
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_MEDNEAR             =          4; // dump.cs:918453
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_MEDFAR              =          5; // dump.cs:918454
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_HEVNEAR             =          6; // dump.cs:918455
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_HEVFAR              =          7; // dump.cs:918456
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_THROW               =          8; // dump.cs:918457
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_SNIPE               =          9; // dump.cs:918458
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_MAGIC               =         10; // dump.cs:918459
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_FOOT                =         11; // dump.cs:918460
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_FLY                 =         12; // dump.cs:918461
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_BOSS                =         13; // dump.cs:918462
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_DART                =         15; // dump.cs:918463
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_BATTERY             =         16; // dump.cs:918464
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_PETROCHEMICAL       =         17; // dump.cs:918465
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_BOXMONSTER          =         18; // dump.cs:918466
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_LARGESUMMON         =         19; // dump.cs:918467
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_RIDE                =         20; // dump.cs:918468
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_CANNONFODDER        =         21; // dump.cs:918469
-        public const int FIGHTTYPE_MONSTER_CLASSIFY_PART                =         22; // dump.cs:918470
+        public const int FIGHTTYPE_WARRIOR_HERO                         =  536870912; // dump.cs:919147
+        public const int FIGHTTYPE_WARRIOR_FAKER_HERO                   =  536870913; // dump.cs:919156
+        public const int FIGHTTYPE_WARRIOR_FAKER_TEAMER                 =  536870914; // dump.cs:919157
+        public const int FIGHTTYPE_NWARRIOR_DROP                        =   16777216; // dump.cs:919155
+        public const int FIGHTTYPE_MONSTER_TYPE_MASK                    =  134279168; // dump.cs:919195
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_MASK                =        255; // dump.cs:919199
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_DURABILITY          =         23; // dump.cs:919174
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_BADGER              =          1; // dump.cs:919200
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_SMANEAR             =          2; // dump.cs:919201
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_SMAFAR              =          3; // dump.cs:919202
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_MEDNEAR             =          4; // dump.cs:919203
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_MEDFAR              =          5; // dump.cs:919204
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_HEVNEAR             =          6; // dump.cs:919205
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_HEVFAR              =          7; // dump.cs:919206
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_THROW               =          8; // dump.cs:919207
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_SNIPE               =          9; // dump.cs:919208
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_MAGIC               =         10; // dump.cs:919209
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_FOOT                =         11; // dump.cs:919210
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_FLY                 =         12; // dump.cs:919211
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_BOSS                =         13; // dump.cs:919212
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_DART                =         15; // dump.cs:919213
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_BATTERY             =         16; // dump.cs:919214
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_PETROCHEMICAL       =         17; // dump.cs:919215
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_BOXMONSTER          =         18; // dump.cs:919216
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_LARGESUMMON         =         19; // dump.cs:919217
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_RIDE                =         20; // dump.cs:919218
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_CANNONFODDER        =         21; // dump.cs:919219
+        public const int FIGHTTYPE_MONSTER_CLASSIFY_PART                =         22; // dump.cs:919220
 
         // ------------------------------------------------------------------------------------
         // Shape constants (NewPlayerObject.Shape / ItemObject.Shape values for ground items).
-        // AUTO_PICK_DEFINE (dump.cs:917901-917918) is a SHAPE table. Drop_Define (dump.cs:918288-918296) is
+        // AUTO_PICK_DEFINE (dump.cs:918651-918668) is a SHAPE table. Drop_Define (dump.cs:919038-919046) is
         // NOT - it is keyed by ITEM SID (correction v0.23.0, docs/evidence/drop-categories-evidence.md 0.1/2.1): its
         // DropMedic = 5504 is SID 包子 while shape 5504 is 刀币掉落, and DropKey = 5505 is SID 钥匙 while
         // shape 5505 is 功能图纸掉落. The five SHAPE_DROP_* values below are kept because the v0.13 shape
@@ -328,20 +328,20 @@ namespace GRAssist
         public const int SHAPE_DROP_RELIC                   =  5503; // Drop_Define.DropRelic = SID 5503 (遗物); no shape row [OPEN]
         public const int SHAPE_DROP_MEDIC                   =  5504; // Drop_Define.DropMedic = SID 5504 (包子); shape 5504 = 刀币掉落
         public const int SHAPE_DROP_KEY                     =  5505; // Drop_Define.DropKey = SID 5505 (钥匙); shape 5505 = 功能图纸掉落
-        public const int SHAPE_AUTOPICK_SMALL               =  4502; // AUTO_PICK_DEFINE.SMALL — dump.cs:917904
-        public const int SHAPE_AUTOPICK_MEDIUM              =  4503; // AUTO_PICK_DEFINE.MEDIUM — dump.cs:917905
-        public const int SHAPE_AUTOPICK_SPECIAL             =  4504; // AUTO_PICK_DEFINE.SPECIAL — dump.cs:917906
-        public const int SHAPE_AUTOPICK_GRENADE             =  4508; // AUTO_PICK_DEFINE.Grenade — dump.cs:917907
-        public const int SHAPE_AUTOPICK_RELIFE_ITEM         =  5512; // AUTO_PICK_DEFINE.RelifeItem — dump.cs:917908
-        public const int SHAPE_AUTOPICK_HP_ITEM             =  5513; // AUTO_PICK_DEFINE.HPItem — dump.cs:917909
-        public const int SHAPE_AUTOPICK_CRYSTAL             =  5511; // AUTO_PICK_DEFINE.Crustal — dump.cs:917910
-        public const int SHAPE_AUTOPICK_EXP_BLUE            =  5516; // AUTO_PICK_DEFINE.Exp_Blue — dump.cs:917911
-        public const int SHAPE_AUTOPICK_EXP_PURPLE          =  5541; // AUTO_PICK_DEFINE.Exp_Purple — dump.cs:917912
-        public const int SHAPE_AUTOPICK_EXP_ORANGE          =  5542; // AUTO_PICK_DEFINE.Exp_Orange — dump.cs:917913
-        public const int SHAPE_AUTOPICK_DEVICE_ENERGY       =  5562; // AUTO_PICK_DEFINE.Device_Energy — dump.cs:917914
-        public const int SHAPE_AUTOPICK_SEASON5_CASH        =  7014; // AUTO_PICK_DEFINE.Season5_Cash — dump.cs:917915
-        public const int SHAPE_AUTOPICK_YKF_STANDARD_BLUE   =  4509; // AUTO_PICK_DEFINE.YKFStandard_Blue — dump.cs:917916
-        public const int SHAPE_AUTOPICK_YKF_SPECIAL_GOLD    =  4517; // AUTO_PICK_DEFINE.YKFSpecial_Gold — dump.cs:917917
+        public const int SHAPE_AUTOPICK_SMALL               =  4502; // AUTO_PICK_DEFINE.SMALL — dump.cs:918654
+        public const int SHAPE_AUTOPICK_MEDIUM              =  4503; // AUTO_PICK_DEFINE.MEDIUM — dump.cs:918655
+        public const int SHAPE_AUTOPICK_SPECIAL             =  4504; // AUTO_PICK_DEFINE.SPECIAL — dump.cs:918656
+        public const int SHAPE_AUTOPICK_GRENADE             =  4508; // AUTO_PICK_DEFINE.Grenade — dump.cs:918657
+        public const int SHAPE_AUTOPICK_RELIFE_ITEM         =  5512; // AUTO_PICK_DEFINE.RelifeItem — dump.cs:918658
+        public const int SHAPE_AUTOPICK_HP_ITEM             =  5513; // AUTO_PICK_DEFINE.HPItem — dump.cs:918659
+        public const int SHAPE_AUTOPICK_CRYSTAL             =  5511; // AUTO_PICK_DEFINE.Crustal — dump.cs:918660
+        public const int SHAPE_AUTOPICK_EXP_BLUE            =  5516; // AUTO_PICK_DEFINE.Exp_Blue — dump.cs:918661
+        public const int SHAPE_AUTOPICK_EXP_PURPLE          =  5541; // AUTO_PICK_DEFINE.Exp_Purple — dump.cs:918662
+        public const int SHAPE_AUTOPICK_EXP_ORANGE          =  5542; // AUTO_PICK_DEFINE.Exp_Orange — dump.cs:918663
+        public const int SHAPE_AUTOPICK_DEVICE_ENERGY       =  5562; // AUTO_PICK_DEFINE.Device_Energy — dump.cs:918664
+        public const int SHAPE_AUTOPICK_SEASON5_CASH        =  7014; // AUTO_PICK_DEFINE.Season5_Cash — dump.cs:918665
+        public const int SHAPE_AUTOPICK_YKF_STANDARD_BLUE   =  4509; // AUTO_PICK_DEFINE.YKFStandard_Blue — dump.cs:918666
+        public const int SHAPE_AUTOPICK_YKF_SPECIAL_GOLD    =  4517; // AUTO_PICK_DEFINE.YKFSpecial_Gold — dump.cs:918667
 
         // --- v0.22.0: NPC model shapes (docs/evidence/npc-entities-evidence.md 1.5, modeldata.json). These are the
         // `shape` values an OCNpcBase entity carries; the label override keys on them first, then on FightType.
@@ -415,7 +415,7 @@ namespace GRAssist
             }
         }
 
-        /// <summary>English fallback name for an NPC entity (only used when the CJK font failed to load).</summary>
+        /// <summary>English display name for an NPC entity.</summary>
         public static string NpcNameEn(int fightType, int shape)
         {
             switch (shape)
@@ -651,7 +651,7 @@ namespace GRAssist
                 case FIGHTTYPE_WARRIOR_SCENEQUERY_ENTITYEFFECT:
                 case FIGHTTYPE_WARRIOR_NOPHYSMOVEEFFECT:
                 case FIGHTTYPE_WARRIOR_SUMMON_AIRFOLLOWEFFECT:
-                case FIGHTTYPE_WARRIOR_SUMMON_PHYXAIRFOLLOWEFFECT:
+                case FIGHTTYPE_WARRIOR_SUMMON_PHYAIRFOLLOWEFFECT:
                 case FIGHTTYPE_WARRIOR_SUMMON_JAVELIN:
                 case FIGHTTYPE_WARRIOR_SUMMON_GROUNDFOLLOW:
                 case FIGHTTYPE_WARRIOR_SUMMON_FIREDRAGON_POISONOUSFOG:
@@ -883,7 +883,7 @@ namespace GRAssist
             }
         }
 
-        /// <summary>English fallback group label (only used when the CJK font failed to load).</summary>
+        /// <summary>English group label for an unidentified drop.</summary>
         public static string DropKindLabelEn(DropKind k)
         {
             switch (k)

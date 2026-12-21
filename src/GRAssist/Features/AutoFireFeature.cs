@@ -298,7 +298,7 @@ internal sealed class AutoFireFeature
         _verifyAt = -1f;
     }
 
-    /// <summary>v0.36.5: <c>HeroEquipWeapon.CurWeaponSid</c> (static int, dump.cs:937533; the key BulletSpeed uses),
+    /// <summary>v0.36.5: <c>HeroEquipWeapon.CurWeaponSid</c> (static int, dump.cs:938392; the key BulletSpeed uses),
     /// -1 when unreadable.</summary>
     private static int CurrentSid()
     {
@@ -311,7 +311,7 @@ internal sealed class AutoFireFeature
         catch { return -1; }
     }
 
-    /// <summary>v0.36.5: <c>HeroAttackCtrl.IsFire</c> (RVA 0xC02B50: an attack skill is firing now) as 1 / 0,
+    /// <summary>v0.36.5: <c>HeroAttackCtrl.IsFire</c> (RVA 0xD33770: an attack skill is firing now) as 1 / 0,
     /// -1 when unreadable.</summary>
     private static int IsFireNow()
     {

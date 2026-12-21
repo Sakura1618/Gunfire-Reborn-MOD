@@ -10,12 +10,12 @@ namespace GRAssist;
 ///
 /// * **R1 (primary, exact)** — the speed of OUR OWN fired rays, cached by the <c>RayCastCartoon.EnableCtrl</c>
 ///   prefix in the (removed) direction probe (the 16-param overload takes the speed as its 7th argument,
-///   `dump.cs:1244910`, RVA 0x154BB10; it is the number the ray is advanced with at `CCartoonBase.m_speed`
+///   `dump.cs:1246040`, RVA 0x18E7330; it is the number the ray is advanced with at `CCartoonBase.m_speed`
 ///   +0x10C). v0.37.5: kept per weapon item, so a weapon switch needs no invalidation (see below); a weapon
 ///   that has not fired yet is answered by R2.
 /// * **R2 (fallback / cross-check, weapon table)** — `HeroEquipWeapon.HeroObj` → `.PlayerCom` (0x130,
 ///   `OCPlayerBase`) → `.CurWeaponID` (**property**, its own list arithmetic is never re-implemented) →
-///   `ItemManager.GetItemByID(id)` (RVA 0xFA2970) → `.SIProp` (0x28) → `.BulletSpeed` (property), plus
+///   `ItemManager.GetItemByID(id)` (RVA 0x11AD020) → `.SIProp` (0x28) → `.BulletSpeed` (property), plus
 ///   `Trajectory`/`BulletVerticalAcc` for the parabolic-weapon note (§3.3). Cached per weapon id and
 ///   re-read at most once a second.
 ///
@@ -71,7 +71,7 @@ internal static class BulletSpeed
     private const int ItemLogMax = 20;
     private static int _itemLogs;
 
-    /// <summary>v0.37.5: the weapon item a cast belongs to (<c>CSkillBase.Weapon</c> 0xB0, dump-27305904:1253665), 0 when
+    /// <summary>v0.37.5: the weapon item a cast belongs to (<c>CSkillBase.Weapon</c> 0xB0, dump-27492174:1254805), 0 when
     /// unknown.</summary>
     internal static int ItemOf(object skill)
     {
@@ -100,7 +100,7 @@ internal static class BulletSpeed
             if (!_table.TryGetValue(item, out var e) || now >= e.next)
             {
                 float t = 0f;
-                var it = GameApi.CallStatic("ItemManager", "GetItemByID", item);   // RVA 0xFA2970
+                var it = GameApi.CallStatic("ItemManager", "GetItemByID", item);   // RVA 0x11AD020
                 var prop = GameApi.GetInst(it, "SIProp");                          // ItemObject field 0x28
                 if (prop != null) t = GameApi.F(GameApi.GetInst(prop, "BulletSpeed"));
                 if (!Known(t)) t = 0f;
@@ -160,7 +160,7 @@ internal static class BulletSpeed
 
     // ---- routes ---------------------------------------------------------------------------------------
 
-    /// <summary>`HeroEquipWeapon.CurWeaponSid` (static int, dump.cs:937533) — the weapon-change key.</summary>
+    /// <summary>`HeroEquipWeapon.CurWeaponSid` (static int, dump.cs:938392) — the weapon-change key.</summary>
     private static int CurrentSid()
     {
         try { return GameApi.I(GameApi.GetStatic("HeroEquipWeapon", "CurWeaponSid")); } catch { return -1; }
@@ -168,7 +168,7 @@ internal static class BulletSpeed
 
     /// <summary>
     /// `HeroEquipWeapon.HeroObj` → `.PlayerCom` (0x130, `OCPlayerBase`) → `.CurWeaponID` (property,
-    /// `dump.cs:953342` / RVA 0x4BBC110). The property is CALLED; its `PlayerProp.CurWeapon` list arithmetic is
+    /// `dump.cs:954207` / RVA 0x1735AA0). The property is CALLED; its `PlayerProp.CurWeapon` list arithmetic is
     /// deliberately not re-implemented (the evidence note could not reduce it either).
     /// </summary>
     private static int CurrentWeaponId()
@@ -205,7 +205,7 @@ internal static class BulletSpeed
             float v = 0f;
             if (wid != 0)
             {
-                var item = GameApi.CallStatic("ItemManager", "GetItemByID", wid);   // RVA 0xFA2970
+                var item = GameApi.CallStatic("ItemManager", "GetItemByID", wid);   // RVA 0x11AD020
                 var prop = GameApi.GetInst(item, "SIProp");                          // ItemObject field 0x28
                 if (prop != null)
                 {

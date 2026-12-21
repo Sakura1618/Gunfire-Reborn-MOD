@@ -13,13 +13,13 @@ namespace GRAssist;
 /// notice STEP is now completed by the game's own step API, and the panel is never asked to show anything:
 ///
 /// Evidence (notice-probe decomp, docs/evidence/launch-pickup-evidence.md §1.2/§1.3):
-///  * <c>MainProcess.InitSteamNotice.Start</c> (RVA 0x6E1C40, unique) is the Steam flow's notice step. It
+///  * <c>MainProcess.InitSteamNotice.Start</c> (RVA 0x6E3190, unique) is the Steam flow's notice step. It
 ///    fires <c>ExecEvent("ShowEANotice", json)</c> (whose only consumer is
-///    <c>LoadingNoticePanel_Logic.ShowNotice(object[])</c>, RVA 0xC9BAB0, unique) and then simply waits.
-///  * <c>InitSteamNotice.EventPush</c> (0x6E1BE0): <c>if (name == "ClickLogin") this->vtable[0x178](this)</c>.
-///    Vtable offset 0x178 = slot 5 = <c>OnePObjectBase.Finish()</c> (RVA 0x6FDD70). The 确认 button's only effect
+///    <c>LoadingNoticePanel_Logic.ShowNotice(object[])</c>, RVA 0xE485E0, unique) and then simply waits.
+///  * <c>InitSteamNotice.EventPush</c> (0x6E3130): <c>if (name == "ClickLogin") this->vtable[0x178](this)</c>.
+///    Vtable offset 0x178 = slot 5 = <c>OnePObjectBase.Finish()</c> (RVA 0x6FFB40). The 确认 button's only effect
 ///    on the login flow is therefore "call Finish() on the notice step".
-///  * <c>MainProcess.SteamLogin.Start</c> (0x6FE9F0) ends with the very same <c>vtable[0x178]</c> call, i.e. a step
+///  * <c>MainProcess.SteamLogin.Start</c> (0x7007C0) ends with the very same <c>vtable[0x178]</c> call, i.e. a step
 ///    finishing itself synchronously from inside its own <c>Start()</c> is a pattern the game already uses.
 ///  * <c>InitWegameNotice</c> / <c>InitZhanMengNotice</c> have the identical <c>EventPush</c> and are handled the
 ///    same way.
@@ -42,7 +42,7 @@ internal static class NoticeSkip
 
     private static bool _showPatched;       // the ShowNotice prefix is bound
     private static int _stepsPatched;       // how many Init*Notice.Start got the prefix/postfix pair
-    private static MethodInfo _finish;      // MainProcess.OnePObjectBase.Finish() (slot 5, RVA 0x6FDD70)
+    private static MethodInfo _finish;      // MainProcess.OnePObjectBase.Finish() (slot 5, RVA 0x6FFB40)
 
     [ThreadStatic] private static int _depth;          // inside a patched Init*Notice.Start
     [ThreadStatic] private static bool _suppressed;    // ShowNotice was swallowed during it

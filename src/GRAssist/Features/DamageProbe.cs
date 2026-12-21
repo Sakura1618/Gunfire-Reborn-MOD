@@ -6,6 +6,7 @@ using System.IO;
 using System.Numerics;
 using System.Text;
 using System.Threading;
+using static GRAssist.UiLanguage;
 
 namespace GRAssist;
 
@@ -55,7 +56,9 @@ internal static class DamageProbe
     };
 
     // Evidence F5: 0 普通, 1 火 (bit 10), 2 雷 (bit 8), 3 腐蚀 (bit 9), 4 真实 (bit 12); priority fire > true > corrosion > thunder.
-    private static readonly string[] ElemShort = { "普", "火", "雷", "蚀", "真" };
+    private static readonly string[] ElemZh = { "普", "火", "雷", "蚀", "真" };
+    private static readonly string[] ElemEn = { "Normal ", "Fire ", "Lightning ", "Corrosion ", "True " };
+    private static string[] ElemShort => English ? ElemEn : ElemZh;
 
     /// <summary>One source's counters. Hits = merged hit count N summed (evidence F4); a single hit = iHP / N.</summary>
     private struct Acc
@@ -101,6 +104,7 @@ internal static class DamageProbe
 
     private struct RelicRow
     {
+        public bool HasRelics;
         public string Names;
         public long Hits, Dmg, Max, Capped, Kills, FullPool, FullDealt, Top1, Top1Cnt;
     }
@@ -135,6 +139,7 @@ internal static class DamageProbe
     /// <summary>An immutable copy of the counters (main thread builds it, the format thread reads it).</summary>
     private sealed class Snap
     {
+        public bool IsEnglish;
         public bool Final;
         public string Reason;
         public long StartMs, NowMs;
@@ -167,6 +172,7 @@ internal static class DamageProbe
     /// <summary>What the panel draws (render thread): data lines above the table, then one string per cell.</summary>
     internal sealed class View
     {
+        public bool IsEnglish;
         public string[] Head;
         public string[][] Rows;
         public string[][] Kills;     // per monster SID, KillCols cells each (empty = no kill yet)
@@ -200,6 +206,7 @@ internal static class DamageProbe
     private static long _startMs, _lastSec;
     private static int _activeSec;
     private static long _version, _snapVersion, _nextSnap, _nextPanel, _nextHero;
+    private static bool _snapEnglish;
     private static Panel _panel;
     private const int VictimMax = 512, KillSidMax = 64;
     private const long SweepMs = 250;            // kill / despawn check of the tracked victims
@@ -255,7 +262,14 @@ internal static class DamageProbe
     public static bool On => _on;
 
     /// <summary>The panel's table (null = nothing measured yet). Any thread.</summary>
-    public static View CurrentView => _view;
+    public static View CurrentView
+    {
+        get
+        {
+            var view = _view;
+            return view?.IsEnglish == English ? view : null;
+        }
+    }
 
     private static string Dir => Path.GetDirectoryName(Plugin.HeartbeatPath) ?? ".";
 
@@ -486,7 +500,7 @@ internal static class DamageProbe
         _acc[i] = new Acc { Kind = kind, Id = id, Sub = sub };
         if (_top[i] == null) _top[i] = new Dictionary<long, int>(64);
         else _top[i].Clear();
-        _names[i] = ProvisionalName(kind, id, sub);
+        _names[i] = null;   // Store only game data. Localize the prefix when publishing a snapshot.
         _nameTries[i] = kind == KWeapon || kind == KWeaponSkill || kind == KSkill || kind == KGuess ? 0 : NameTries;
         if (_nameTries[i] < NameTries) _namesPending++;
         _index[(kind, id, sub)] = i;
@@ -497,13 +511,13 @@ internal static class DamageProbe
     // so KWeaponSkill is "技能" with that id; the SkillID is only shown when it differs.
     private static string ProvisionalName(int kind, int id, int sub) => kind switch
     {
-        KWeapon => "武器 " + id,
-        KWeaponSkill => "技能 " + id + (sub != id ? "/" + sub : ""),
-        KSkill => "技能 " + id,
-        KExtra => "额外·" + (id < ExtraKey.Length ? ExtraKey[id] : id.ToString(CultureInfo.InvariantCulture)),
-        KSummon => "召唤物 " + id,
-        KGuess => "武器 " + id + "（推定）",
-        _ => "未识别",
+        KWeapon => T("武器 ", "Weapon ") + id,
+        KWeaponSkill => T("技能 ", "Skill ") + id + (sub != id ? "/" + sub : ""),
+        KSkill => T("技能 ", "Skill ") + id,
+        KExtra => T("额外·", "Extra - ") + (id < ExtraKey.Length ? ExtraKey[id] : id.ToString(CultureInfo.InvariantCulture)),
+        KSummon => T("召唤物 ", "Summon ") + id,
+        KGuess => T("武器 ", "Weapon ") + id + T("（推定）", " (estimated)"),
+        _ => T("未识别", "Unknown"),
     };
 
     // ------------------------------------------------------------------ victims (HP pool vs counted damage)
@@ -789,7 +803,7 @@ internal static class DamageProbe
                 _nextPanel = now + PanelMs;
                 ReadPanel();
             }
-            if (now >= _nextSnap && _version != _snapVersion)
+            if (now >= _nextSnap && (_version != _snapVersion || _snapEnglish != English))
             {
                 _nextSnap = now + SnapMs;
                 Volatile.Write(ref _snap, Build(false, null));
@@ -864,19 +878,25 @@ internal static class DamageProbe
                 if (tableUp && ++_nameTries[i] >= NameTries) _namesPending--;
                 return;
             }
-            _names[i] = a.Kind switch
-            {
-                KWeaponSkill => "技能·" + nm + (a.Sub != a.Id ? "/" + a.Sub : ""),
-                KSkill => "技能·" + nm,
-                KGuess => nm + "（推定）",
-                _ => nm,
-            };
+            _names[i] = nm;
             _nameTries[i] = NameTries;
             _namesPending--;
             _version++;
             return;
         }
         _namesPending = 0;
+    }
+
+    private static string SourceName(Acc a, string nm)
+    {
+        if (nm == null) return ProvisionalName(a.Kind, a.Id, a.Sub);
+        return a.Kind switch
+        {
+            KWeaponSkill => T("技能·", "Skill - ") + nm + (a.Sub != a.Id ? "/" + a.Sub : ""),
+            KSkill => T("技能·", "Skill - ") + nm,
+            KGuess => nm + T("（推定）", " (estimated)"),
+            _ => nm,
+        };
     }
 
     /// <summary>Evidence S4: DataHelper.ItemData.GetWeaponData(sid).Name, the table v0.25.0's drop names use. Cached per SID;
@@ -956,6 +976,7 @@ internal static class DamageProbe
     {
         var s = new Snap
         {
+            IsEnglish = English,
             Final = final,
             Reason = reason,
             StartMs = _startMs,
@@ -972,7 +993,8 @@ internal static class DamageProbe
             Panel = _panel,
         };
         Array.Copy(_acc, s.Rows, _n);
-        Array.Copy(_names, s.Names, _n);
+        _snapEnglish = s.IsEnglish;
+        for (int i = 0; i < _n; i++) s.Names[i] = SourceName(_acc[i], _names[i]);
         for (int i = 0; i < _n; i++) Top2(_top[i], out s.Top1[i], out s.Top1Cnt[i], out s.Top2[i], out s.Top2Cnt[i]);
         Top2(_topAll, out s.AllTop1, out s.AllTop1Cnt, out _, out _);
         var lk = new KeyValuePair<int, long>[_lucky.Count];
@@ -998,7 +1020,7 @@ internal static class DamageProbe
         s.Big = new BigHit[_bigN];
         Array.Copy(_big, s.Big, _bigN);
         s.BigNames = new string[_bigN];
-        for (int i = 0; i < _bigN; i++) s.BigNames[i] = _big[i].Src >= 0 && _big[i].Src < _n ? _names[_big[i].Src] : "-";
+        for (int i = 0; i < _bigN; i++) s.BigNames[i] = _big[i].Src >= 0 && _big[i].Src < _n ? s.Names[_big[i].Src] : "-";
         var caps = new KeyValuePair<long, long>[_caps.Count];
         k = 0;
         foreach (var kv in _caps) caps[k++] = kv;
@@ -1018,6 +1040,7 @@ internal static class DamageProbe
             Top2(a.Top, out long t1, out long c1, out _, out _);
             rr.Add(new RelicRow
             {
+                HasRelics = a.Ids.Length != 0,
                 Names = RelicNames(a), Hits = a.Hits, Dmg = a.Dmg, Max = a.Max, Capped = a.Capped, Kills = a.Kills,
                 FullPool = a.FullPool, FullDealt = a.FullDealt, Top1 = t1, Top1Cnt = c1,
             });
@@ -1036,9 +1059,9 @@ internal static class DamageProbe
     private static string RelicNames(RelicAgg a)
     {
         if (a == null) return "-";
-        if (a.Ids.Length == 0) return "无怪物秘卷";
+        if (a.Ids.Length == 0) return T("无怪物秘卷", "No Monster Scrolls");
         var sb = new StringBuilder(32);
-        foreach (int id in a.Ids) sb.Append(sb.Length > 0 ? "、" : "").Append(BuildProbe.MonsterRelicName(id) ?? ("怪物秘卷 " + id));
+        foreach (int id in a.Ids) sb.Append(sb.Length > 0 ? T("、", ", ") : "").Append(BuildProbe.MonsterRelicName(id) ?? (T("怪物秘卷 ", "Monster Scroll ") + id));
         return sb.ToString();
     }
 
@@ -1160,10 +1183,10 @@ internal static class DamageProbe
         double wall = Math.Max(1, (now - s.StartMs) / 1000.0);   // since the segment's first hit, idle time included
         double secs = Secs(s);
         CapStats(s, out long capped, out double k);
-        _hud1 = "刷伤 全程 " + DpsMeter.Cn((long)(s.All.Dmg / wall)) + "/秒 · 打怪 " + DpsMeter.Cn((long)(s.All.Dmg / secs)) +
-                "/秒 · 有伤害 " + Pct(Math.Min(s.ActiveSec, (long)wall), (long)wall);
-        _hud2 = "封顶 " + Pct(capped, s.All.Hits) + (k > 0 ? " · 克制 ×" + k.ToString("0.00", CultureInfo.InvariantCulture) : "") +
-                " · 命中 " + F0(s.All.Hits / secs) + "/秒";
+        _hud1 = T("刷伤 全程 ", "Overall ") + UiLanguage.Number((long)(s.All.Dmg / wall)) + T("/秒 · 打怪 ", "/s · Active ") + UiLanguage.Number((long)(s.All.Dmg / secs)) +
+                T("/秒 · 有伤害 ", "/s · Uptime ") + Pct(Math.Min(s.ActiveSec, (long)wall), (long)wall);
+        _hud2 = T("封顶 ", "Capped ") + Pct(capped, s.All.Hits) + (k > 0 ? T(" · 克制 ×", " · Element x") + k.ToString("0.00", CultureInfo.InvariantCulture) : "") +
+                T(" · 命中 ", " · Hits ") + F0(s.All.Hits / secs) + T("/秒", "/s");
     }
 
     private static readonly Dictionary<string, string> SegReason = new()
@@ -1201,7 +1224,7 @@ internal static class DamageProbe
               .Append(" | ").Append(DpsMeter.Cn((long)(s.All.Dmg / secs)))
               .Append(" | ").Append(F0(s.All.Hits / secs))
               .Append(" | ").Append(Pct(capped, s.All.Hits))
-              .Append(" | ").Append(k > 0 ? "×" + k.ToString("0.00", CultureInfo.InvariantCulture) : "-")
+              .Append(" | ").Append(k > 0 ? T("×", "x") + k.ToString("0.00", CultureInfo.InvariantCulture) : "-")
               .Append(" | ").Append(Common(s.AllTop1, s.AllTop1Cnt, s.All.Hits))
               .Append(" | ").Append(top)
               .Append(" | ").Append(s.KillAll.Full > 0 ? N0(s.KillAll.Full) + " 只 " + Ratio(s.KillAll.FullDealt, s.KillAll.FullPool) : "-")
@@ -1242,34 +1265,34 @@ internal static class DamageProbe
         double secs = Secs(s);
         var head = new List<string>(4)
         {
-            "测量 " + F0(Wall(s)) + " 秒（有伤害 " + s.ActiveSec + " 秒）· 总伤害 " + DpsMeter.Cn(s.All.Dmg) +
-            " · 秒伤 " + DpsMeter.Cn((long)(s.All.Dmg / secs)) + " · 实例 " + N0(s.All.Hits) + "（" + F1(s.All.Hits / secs) + "/秒）" +
+            T("测量 ", "Sample ") + F0(Wall(s)) + T(" 秒（有伤害 ", " s (active ") + s.ActiveSec + T(" 秒）· 总伤害 ", " s) · Damage ") + UiLanguage.Number(s.All.Dmg) +
+            T(" · 秒伤 ", " · DPS ") + UiLanguage.Number((long)(s.All.Dmg / secs)) + T(" · 实例 ", " · Hits ") + N0(s.All.Hits) + T("（", " (") + F1(s.All.Hits / secs) + T("/秒）", "/s)") +
             // v0.47.0: over the whole measurement, idle time included - the rate the run total actually grows at
-            (Wall(s) >= 1 ? " · 全程秒伤 " + DpsMeter.Cn((long)(s.All.Dmg / Wall(s))) + "（有伤害的时间占 " +
-                            Pct(s.ActiveSec, (long)Math.Max(1, Wall(s))) + "）" : ""),
-            "最高单发 " + N0(s.All.MaxHit) + "（占 " + Pct(s.All.AtMax, s.All.Hits) + "）· 最常见单发 " + Common(s.AllTop1, s.AllTop1Cnt, s.All.Hits) +
-            " · 归属：查到动作 " + N0(s.Resolved) + "，查不到 " + N0(s.Unresolved) + (s.Dropped > 0 ? "，来源过多未分 " + N0(s.Dropped) : ""),
+            (Wall(s) >= 1 ? T(" · 全程秒伤 ", " · Overall DPS ") + UiLanguage.Number((long)(s.All.Dmg / Wall(s))) + T("（有伤害的时间占 ", " (uptime ") +
+                            Pct(s.ActiveSec, (long)Math.Max(1, Wall(s))) + T("）", ")") : ""),
+            T("最高单发 ", "Peak hit ") + N0(s.All.MaxHit) + T("（占 ", " (") + Pct(s.All.AtMax, s.All.Hits) + T("）· 最常见单发 ", ") · Most frequent hit ") + Common(s.AllTop1, s.AllTop1Cnt, s.All.Hits) +
+            T(" · 归属：查到动作 ", " · Resolved ") + N0(s.Resolved) + T("，查不到 ", ", unknown ") + N0(s.Unresolved) + (s.Dropped > 0 ? T("，来源过多未分 ", ", overflow ") + N0(s.Dropped) : ""),
         };
         head.Add(KillLine(s));
         string layers = LayerLine(s);
         if (layers != null) head.Add(layers);
-        if (s.Big != null && s.Big.Length > 0) head.Add("最高单发前三：" + BigShort(s, 3));
-        if (s.RelicRows != null && (s.RelicRows.Length > 1 || (s.RelicRows.Length == 1 && s.RelicRows[0].Names != "无怪物秘卷")))
+        if (s.Big != null && s.Big.Length > 0) head.Add(T("最高单发前三：", "Top 3 hits - ") + BigShort(s, 3));
+        if (s.RelicRows != null && (s.RelicRows.Length > 1 || (s.RelicRows.Length == 1 && s.RelicRows[0].HasRelics)))
         {
-            var sb = new StringBuilder("按怪物秘卷：");
+            var sb = new StringBuilder(T("按怪物秘卷：", "By Monster Scroll - "));
             for (int i = 0; i < s.RelicRows.Length && i < 4; i++)
             {
                 var r = s.RelicRows[i];
-                sb.Append(i > 0 ? "；" : "").Append(r.Names).Append(" 平均单发 ").Append(DpsMeter.Cn(r.Hits > 0 ? r.Dmg / r.Hits : 0))
-                  .Append(" 最高 ").Append(N0(r.Max));
-                if (r.FullPool > 0) sb.Append(" 计入÷血量 ").Append(Ratio(r.FullDealt, r.FullPool));
+                sb.Append(i > 0 ? T("；", " / ") : "").Append(r.Names).Append(T(" 平均单发 ", " · Avg hit ")).Append(UiLanguage.Number(r.Hits > 0 ? r.Dmg / r.Hits : 0))
+                  .Append(T(" 最高 ", " · Max ")).Append(N0(r.Max));
+                if (r.FullPool > 0) sb.Append(T(" 计入÷血量 ", " · Counted/pool ")).Append(Ratio(r.FullDealt, r.FullPool));
             }
             head.Add(sb.ToString());
         }
         if (s.TargetOk)
-            head.Add("当前目标 " + Monster(s.TargetCat, s.TargetSid) + "：剩余血量 " + DpsMeter.Cn(s.TargetPool) + " / " +
-                     DpsMeter.Cn(s.TargetMax) + " · 已计入伤害 " + DpsMeter.Cn(s.TargetDealt) +
-                     (s.TargetMax > 0 ? "（血量的 " + Ratio(s.TargetDealt, s.TargetMax) + " 倍）" : ""));
+            head.Add(T("当前目标 ", "Target ") + Monster(s.TargetCat, s.TargetSid) + T("：剩余血量 ", " · HP left ") + UiLanguage.Number(s.TargetPool) + " / " +
+                     UiLanguage.Number(s.TargetMax) + T(" · 已计入伤害 ", " · Counted damage ") + UiLanguage.Number(s.TargetDealt) +
+                     (s.TargetMax > 0 ? T("（血量的 ", " (") + Ratio(s.TargetDealt, s.TargetMax) + T(" 倍）", "x pool)") : ""));
         string panel = PanelLine(s.Panel);
         if (panel != null) head.Add(panel);
         var ko = KillOrder(s);
@@ -1285,9 +1308,9 @@ internal static class DamageProbe
             {
                 s.Names[i],
                 Pct(a.Dmg, s.All.Dmg),
-                DpsMeter.Cn((long)(a.Dmg / secs)),
+                UiLanguage.Number((long)(a.Dmg / secs)),
                 F1(a.Hits / secs),
-                DpsMeter.Cn(a.Hits > 0 ? a.Dmg / a.Hits : 0),
+                UiLanguage.Number(a.Hits > 0 ? a.Dmg / a.Hits : 0),
                 N0(a.MaxHit),
                 Common(s.Top1[i], s.Top1Cnt[i], a.Hits),
                 Weak(a),
@@ -1295,7 +1318,7 @@ internal static class DamageProbe
                 Elements(a),
             };
         }
-        return new View { Head = head.ToArray(), Rows = rows, Kills = kills };
+        return new View { IsEnglish = s.IsEnglish, Head = head.ToArray(), Rows = rows, Kills = kills };
     }
 
     /// <summary>The kill summary: counted damage on the monsters killed from full pool against that pool. A ratio above 1
@@ -1304,21 +1327,21 @@ internal static class DamageProbe
     {
         var k = s.KillAll;
         var sb = new StringBuilder(160);
-        sb.Append("怪物：击杀 ").Append(N0(k.Kills));
+        sb.Append(T("怪物：击杀 ", "Kills ")).Append(N0(k.Kills));
         if (k.Full > 0)
         {
-            sb.Append("（满血起算 ").Append(N0(k.Full)).Append("）· 它们的总血量 ").Append(DpsMeter.Cn(k.FullPool))
-              .Append(" · 计入伤害 ").Append(DpsMeter.Cn(k.FullDealt)).Append("（").Append(Ratio(k.FullDealt, k.FullPool)).Append(" 倍，其中溢出 ")
-              .Append(DpsMeter.Cn(k.FullOver)).Append("）");
+            sb.Append(T("（满血起算 ", " (from full ")).Append(N0(k.Full)).Append(T("）· 它们的总血量 ", ") · Total pool ")).Append(UiLanguage.Number(k.FullPool))
+              .Append(T(" · 计入伤害 ", " · Counted damage ")).Append(UiLanguage.Number(k.FullDealt)).Append(T("（", " (")).Append(Ratio(k.FullDealt, k.FullPool)).Append(T(" 倍，其中溢出 ", "x, overkill "))
+              .Append(UiLanguage.Number(k.FullOver)).Append(T("）", ")"));
             // v0.46.1: HP that went without a counted hit = pool - (counted - overkill); the part still there at death
             long uncounted = Math.Max(0, k.FullPool - (k.FullDealt - k.FullOver));
-            sb.Append(" · 没经过伤害包就没了的血 ").Append(DpsMeter.Cn(uncounted)).Append("（").Append(Pct(uncounted, k.FullPool))
-              .Append("；死前一次性消失 ").Append(DpsMeter.Cn(k.FullResidual)).Append("，").Append(N0(k.ResidualKills)).Append(" 次击杀）");
+            sb.Append(T(" · 没经过伤害包就没了的血 ", " · Uncounted HP ")).Append(UiLanguage.Number(uncounted)).Append(T("（", " (")).Append(Pct(uncounted, k.FullPool))
+              .Append(T("；死前一次性消失 ", " · Lost at death ")).Append(UiLanguage.Number(k.FullResidual)).Append(T("，", ", ")).Append(N0(k.ResidualKills)).Append(T(" 次击杀）", " kills)"));
         }
-        sb.Append(" · 一击击杀 ").Append(Pct(k.OneShot, k.Kills));
-        if (k.OverHits > 0) sb.Append(" · 单发超过剩余血量 ").Append(N0(k.OverHits)).Append(" 次，超出 ").Append(DpsMeter.Cn(k.OverSum));
-        if (k.Gone > 0) sb.Append(" · 未见死亡就消失 ").Append(N0(k.Gone));
-        sb.Append(" · 首击读数 满血 ").Append(N0(s.FirstFull)).Append(" / 已扣 ").Append(N0(s.FirstBelow));
+        sb.Append(T(" · 一击击杀 ", " · One-shot kills ")).Append(Pct(k.OneShot, k.Kills));
+        if (k.OverHits > 0) sb.Append(T(" · 单发超过剩余血量 ", " · Overkill hits ")).Append(N0(k.OverHits)).Append(T(" 次，超出 ", ", excess damage ")).Append(UiLanguage.Number(k.OverSum));
+        if (k.Gone > 0) sb.Append(T(" · 未见死亡就消失 ", " · Vanished before death ")).Append(N0(k.Gone));
+        sb.Append(T(" · 首击读数 满血 ", " · First hit at full HP ")).Append(N0(s.FirstFull)).Append(T(" / 已扣 ", " / wounded ")).Append(N0(s.FirstBelow));
         return sb.ToString();
     }
 
@@ -1330,26 +1353,30 @@ internal static class DamageProbe
         var k = s.KillAll;
         if (k.Full == 0) return null;
         var sb = new StringBuilder(160);
-        sb.Append("按血层（满血起算的击杀）：生命 ").Append(DpsMeter.Cn(k.FullHpMax)).Append(" 计入 ").Append(DpsMeter.Cn(k.FullHpDealt))
-          .Append("（").Append(Ratio(k.FullHpDealt, k.FullHpMax)).Append("）");
+        sb.Append(T("按血层（满血起算的击杀）：生命 ", "Kills tracked from full - HP ")).Append(UiLanguage.Number(k.FullHpMax)).Append(T(" 计入 ", " counted ")).Append(UiLanguage.Number(k.FullHpDealt))
+          .Append(T("（", " (")).Append(Ratio(k.FullHpDealt, k.FullHpMax)).Append(T("）", ")"));
         if (k.FullArMax > 0)
-            sb.Append(" · 护甲 ").Append(DpsMeter.Cn(k.FullArMax)).Append(" 计入 ").Append(DpsMeter.Cn(k.FullArDealt))
-              .Append("（").Append(Ratio(k.FullArDealt, k.FullArMax)).Append("）");
+            sb.Append(T(" · 护甲 ", " · Armor ")).Append(UiLanguage.Number(k.FullArMax)).Append(T(" 计入 ", " counted ")).Append(UiLanguage.Number(k.FullArDealt))
+              .Append(T("（", " (")).Append(Ratio(k.FullArDealt, k.FullArMax)).Append(T("）", ")"));
         if (k.FullShMax > 0)
-            sb.Append(" · 护盾 ").Append(DpsMeter.Cn(k.FullShMax)).Append(" 计入 ").Append(DpsMeter.Cn(k.FullShDealt))
-              .Append("（").Append(Ratio(k.FullShDealt, k.FullShMax)).Append("）");
+            sb.Append(T(" · 护盾 ", " · Shield ")).Append(UiLanguage.Number(k.FullShMax)).Append(T(" 计入 ", " counted ")).Append(UiLanguage.Number(k.FullShDealt))
+              .Append(T("（", " (")).Append(Ratio(k.FullShDealt, k.FullShMax)).Append(T("）", ")"));
         long all = 0;
         foreach (long h in s.LayerHits) all += h;
         if (all > 0)
-            sb.Append(" · 命中落在 生命 ").Append(Pct(s.LayerHits[0], all)).Append(" / 护甲 ").Append(Pct(s.LayerHits[1], all))
-              .Append(" / 护盾 ").Append(Pct(s.LayerHits[2], all));
+            sb.Append(T(" · 命中落在 生命 ", " · Hits on HP ")).Append(Pct(s.LayerHits[0], all)).Append(T(" / 护甲 ", " / armor ")).Append(Pct(s.LayerHits[1], all))
+              .Append(T(" / 护盾 ", " / shield ")).Append(Pct(s.LayerHits[2], all));
         return sb.ToString();
     }
 
-    private static readonly string[] LayerName = { "生命", "护甲", "护盾", "?" };
-    private static readonly string[] PartName = { "普通", "弱点", "", "", "", "", "", "", "坚硬" };
+    private static readonly string[] LayersZh = { "生命", "护甲", "护盾", "?" };
+    private static readonly string[] LayersEn = { "HP", "Armor", "Shield", "?" };
+    private static readonly string[] PartsZh = { "普通", "弱点", "", "", "", "", "", "", "坚硬" };
+    private static readonly string[] PartsEn = { "Normal", "Weak spot", "", "", "", "", "", "", "Hardened" };
+    private static string[] LayerName => English ? LayersEn : LayersZh;
+    private static string[] PartName => English ? PartsEn : PartsZh;
 
-    private static string PartOf(int part) => part >= 0 && part < PartName.Length && PartName[part].Length > 0 ? PartName[part] : "部位" + part;
+    private static string PartOf(int part) => part >= 0 && part < PartName.Length && PartName[part].Length > 0 ? PartName[part] : T("部位", "Part ") + part;
 
     /// <summary>The first <paramref name="max"/> biggest hits: value, source, element, layer.</summary>
     private static string BigShort(Snap s, int max)
@@ -1358,9 +1385,9 @@ internal static class DamageProbe
         for (int i = 0; i < s.Big.Length && i < max; i++)
         {
             var b = s.Big[i];
-            if (sb.Length > 0) sb.Append("；");
-            sb.Append(N0(b.Per)).Append("（").Append(s.BigNames[i]).Append(" · ").Append(ElemShort[b.Elem]).Append(" · ")
-              .Append(LayerName[b.Layer]).Append(" · ").Append(Monster(b.VCat, b.VSid)).Append("）");
+            if (sb.Length > 0) sb.Append(T("；", " / "));
+            sb.Append(N0(b.Per)).Append(T("（", " (")).Append(s.BigNames[i]).Append(" · ").Append(ElemShort[b.Elem]).Append(" · ")
+              .Append(LayerName[b.Layer]).Append(" · ").Append(Monster(b.VCat, b.VSid)).Append(T("）", ")"));
         }
         return sb.ToString();
     }
@@ -1379,16 +1406,16 @@ internal static class DamageProbe
         Monster(a.Cat, a.Sid),
         N0(a.Kills),
         N0(a.Full),
-        a.Full > 0 ? DpsMeter.Cn(a.FullPool / a.Full) : "-",
-        a.Full > 0 ? DpsMeter.Cn(a.FullDealt / a.Full) : "-",
-        a.Full > 0 ? Ratio(a.FullDealt, a.FullPool) + "（最高 " + a.MaxRatio.ToString("0.##", CultureInfo.InvariantCulture) + "）" : "-",
+        a.Full > 0 ? UiLanguage.Number(a.FullPool / a.Full) : "-",
+        a.Full > 0 ? UiLanguage.Number(a.FullDealt / a.Full) : "-",
+        a.Full > 0 ? Ratio(a.FullDealt, a.FullPool) + T("（最高 ", " (max ") + a.MaxRatio.ToString("0.##", CultureInfo.InvariantCulture) + T("）", ")") : "-",
         Pct(a.OneShot, a.Kills),
-        a.OverHits > 0 ? N0(a.OverHits) + " 次 · " + DpsMeter.Cn(a.OverSum) : "-",
+        a.OverHits > 0 ? N0(a.OverHits) + T(" 次 · ", " hits · ") + UiLanguage.Number(a.OverSum) : "-",
         // v0.46.1: 死前剩余 - share of the pool still there at death, and in how many of the full kills
-        a.Full > 0 ? Pct(a.FullResidual, a.FullPool) + " · " + N0(a.ResidualKills) + "/" + N0(a.Full) + " 次" : "-",
+        a.Full > 0 ? Pct(a.FullResidual, a.FullPool) + " · " + N0(a.ResidualKills) + "/" + N0(a.Full) + T(" 次", " times") : "-",
     };
 
-    private static string Monster(int cat, int sid) => (cat == 2 ? "首领 " : cat == 1 ? "精英 " : "普通 ") + sid;
+    private static string Monster(int cat, int sid) => (cat == 2 ? T("首领 ", "Boss ") : cat == 1 ? T("精英 ", "Elite ") : T("普通 ", "Normal ")) + sid;
 
     private static string Ratio(long a, long b) =>
         b <= 0 ? "-" : ((double)a / b).ToString("0.00", CultureInfo.InvariantCulture);
@@ -1397,7 +1424,7 @@ internal static class DamageProbe
     {
         if (!p.Ok) return null;
         return new StringBuilder(160)
-            .Append("面板 ").Append(p.WeaponName ?? ("武器 " + p.WeaponSid)).Append("：Att ").Append(F0(p.Att))
+            .Append(T("面板 ", "Weapon stats ")).Append(p.WeaponName ?? (T("武器 ", "Weapon ") + p.WeaponSid)).Append(T("：Att ", " - Att ")).Append(F0(p.Att))
             .Append(" · CrazyEff ").Append(p.Crazy).Append(" · LuckyHit ").Append(p.Lucky).Append(" · Trajectory ").Append(p.Traj)
             .Append(" · AttSpeed ").Append(p.AttSpeed).Append(" · DebuffProb ").Append(p.Debuff).Append(" · ElementType ").Append(p.Elem)
             .Append(" · Level ").Append(p.Level).Append(" · Grade ").Append(p.Grade).ToString();
@@ -1449,7 +1476,7 @@ internal static class DamageProbe
     /// share. "分散" when no value repeats much (no cap in reach).</summary>
     private static string Common(long v, long c, long hits)
     {
-        if (c < 3 || hits <= 0 || c * 20 < hits) return "分散";
+        if (c < 3 || hits <= 0 || c * 20 < hits) return T("分散", "Varied");
         return N0(v) + " ×" + Pct(c, hits);
     }
 

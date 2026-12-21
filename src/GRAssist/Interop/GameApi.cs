@@ -27,7 +27,7 @@ internal static class GameApi
     private static readonly Dictionary<string, MethodInfo> MethodCache = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
 
-    // v0.28.0: FlattenHierarchy is REQUIRED for inherited statics. `Singleton<T>.instance` (dump.cs:1020628) is
+    // v0.28.0: FlattenHierarchy is REQUIRED for inherited statics. `Singleton<T>.instance` (dump.cs:1021678) is
     // declared on the generic base, so without this flag `DataHelper.ItemData.instance` - and every other
     // singleton - resolves to null ("ESP_NAME_API unavailable cls=DataHelper.ItemData member=instance").
     private const BindingFlags SAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static |

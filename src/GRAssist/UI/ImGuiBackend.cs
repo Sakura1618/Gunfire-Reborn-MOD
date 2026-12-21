@@ -393,6 +393,7 @@ internal static class ImGuiBackend
         try
         {
             // v0.36.4: characters drawn last frame that the atlas lacks -> rebuild before the next frame (batched)
+            UiLanguage.BeginFrame(Settings.Language?.Value, FontHasCjk);
             FontGlyphs.MaybeRequest(_requestRebuildAction);
             var io = ImGui.GetIO();
             io.MouseDrawCursor = Plugin.HideCursorActive;   // true only while we also hid the game's cursor

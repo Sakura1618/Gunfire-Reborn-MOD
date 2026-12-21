@@ -23,8 +23,8 @@ namespace GRAssist;
 /// sessions it bound every time and logged ZERO applies (`TRACK skip reason=not-local`, up to n=942266). Our own
 /// bullets never curved.
 ///
-/// **The hook now.** A prefix on <c>RayCastCartoon.HitTargetCtrl(CSkillBase skill)</c> (RVA <c>0x154CA60</c>, virtual
-/// slot 32, unique, the override - the base's <c>0x71CDD0</c> is a shared stub and is never touched). For the local
+/// **The hook now.** A prefix on <c>RayCastCartoon.HitTargetCtrl(CSkillBase skill)</c> (RVA <c>0x18E82B0</c>, virtual
+/// slot 32, unique, the override - the base's <c>0x71EBA0</c> is a shared stub and is never touched). For the local
 /// player's casts <c>CCartoonBase.Update</c> calls it every frame; its body advances <c>m_checkbulletnowpos</c>
 /// (0x144) by <c>m_checkbulletattdir</c> (0x150) × <c>m_speed</c> (0x10C) × dt and ray-casts that segment - the REAL
 /// hit test - and calls <c>UpdateRay</c>, which advances the visual bullet along <c>m_showbulletattdir</c> (0x168).
@@ -139,8 +139,8 @@ internal static class BulletTracking
         try
         {
             var t = GameApi.T("RayCastCartoon");
-            // RayCastCartoon.HitTargetCtrl(CSkillBase skill), RVA 0x154CA60 (unique, virtual slot 32; the base
-            // CCartoonBase.HitTargetCtrl is the shared stub 0x71CDD0 and is NOT what Resolve returns: DeclaredOnly).
+            // RayCastCartoon.HitTargetCtrl(CSkillBase skill), RVA 0x18E82B0 (unique, virtual slot 32; the base
+            // CCartoonBase.HitTargetCtrl is the shared stub 0x71EBA0 and is NOT what Resolve returns: DeclaredOnly).
             var m = HookGuard.Resolve(t, "HitTargetCtrl", "CSkillBase");
             if (m == null || HookGuard.Reject(m, "RayCastCartoon.HitTargetCtrl/1", "TRACK_PATCH") != null)
             {

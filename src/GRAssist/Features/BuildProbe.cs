@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using static GRAssist.UiLanguage;
 
 namespace GRAssist;
 
@@ -41,6 +42,7 @@ internal static class BuildProbe
 
     internal sealed class View
     {
+        public bool IsEnglish;
         public Section[] Sections;
         public string Sig, Stamp;
         public long Version;
@@ -57,23 +59,35 @@ internal static class BuildProbe
     private static int _logLines;
 
     /// <summary>The latest reading (null before the first one). Any thread.</summary>
-    public static View CurrentView => Volatile.Read(ref _view);
+    public static View CurrentView
+    {
+        get
+        {
+            var view = Volatile.Read(ref _view);
+            return view?.IsEnglish == English ? view : null;
+        }
+    }
 
     /// <summary>A few lines of the build for the damage probe's history report. Any thread.</summary>
     public static string ShortText => _short;
 
     // ------------------------------------------------------------------ main thread
 
+    private static bool _viewEnglish;
+
     /// <summary>Once per frame from Plugin.Drive (main thread).</summary>
     public static void Tick()
     {
         if (!DamageProbe.On || !Plugin.InLevel) return;
         long now = Environment.TickCount64;
-        if (now < _next) return;
+        if (now < _next && _viewEnglish == English) return;
+        _viewEnglish = English;
         _next = now + ReadMs;
         try
         {
             var v = Read();
+            if (_viewEnglish != English) return; // Retry next tick if the language changed during this read.
+            v.IsEnglish = _viewEnglish;
             v.Version = ++_version;
             Volatile.Write(ref _view, v);
             var sb = new StringBuilder(512);
@@ -88,19 +102,19 @@ internal static class BuildProbe
         int hero = 0;
         try { hero = global::HeroCtrlMgr.HeroID; } catch { }
         var list = new List<Section>(12);
-        Run(list, "局况（难度 / 怪奇梦境）", ReadRun);
-        Run(list, "武器", s => ReadWeapons(s));
-        Run(list, "秘卷", s => ReadRelics(s));
-        Run(list, "觉醒", s => ReadTalents(s, hero));
-        Run(list, "灵佑", s => ReadBenedictions(s, hero));
-        Run(list, "灵气连接（套装）", s => ReadSuits(s, hero));
-        Run(list, "妖魂万象（魂坠 / 魂玉 / 魂印）", s => ReadS8(s, hero));
-        Run(list, "天降大任（任务）", ReadTasks);
-        Run(list, "英雄状态（增益 / 减益）", s => ReadStates(s, hero, true));
-        Run(list, "英雄属性", s => ReadHero(s));
-        Run(list, "当前目标", ReadTarget);
-        Run(list, "场上怪物（秘卷 / 词缀）", ReadMonsters);
-        Run(list, "统计面板（服务器数据）", s => ReadTeamPanel(s, hero));
+        Run(list, T("局况（难度 / 怪奇梦境）", "Run and difficulty"), ReadRun);
+        Run(list, T("武器", "Weapons"), s => ReadWeapons(s));
+        Run(list, T("秘卷", "Occult Scrolls"), s => ReadRelics(s));
+        Run(list, T("觉醒", "Ascensions"), s => ReadTalents(s, hero));
+        Run(list, T("灵佑", "Spiritual Blessings"), s => ReadBenedictions(s, hero));
+        Run(list, T("灵气连接（套装）", "Spiritual Links"), s => ReadSuits(s, hero));
+        Run(list, T("妖魂万象（魂坠 / 魂玉 / 魂印）", "Soul Pendants, Jades and Seals"), s => ReadS8(s, hero));
+        Run(list, T("天降大任（任务）", "Challenges and tasks"), ReadTasks);
+        Run(list, T("英雄状态（增益 / 减益）", "Hero buffs and debuffs"), s => ReadStates(s, hero, true));
+        Run(list, T("英雄属性", "Hero stats"), s => ReadHero(s));
+        Run(list, T("当前目标", "Current target"), ReadTarget);
+        Run(list, T("场上怪物（秘卷 / 词缀）", "Enemies and modifiers"), ReadMonsters);
+        Run(list, T("统计面板（服务器数据）", "Team damage report"), s => ReadTeamPanel(s, hero));
         var sig = new StringBuilder(1024);
         foreach (var s in list) sig.Append(s.Sig).Append('|');
         return new View
@@ -115,8 +129,8 @@ internal static class BuildProbe
     {
         var s = new Section { Title = title };
         try { read(s); }
-        catch (Exception e) { s.Lines.Add("读不到：" + e.GetType().Name + " " + e.Message); }
-        if (s.Lines.Count == 0) s.Lines.Add("无");
+        catch (Exception e) { s.Lines.Add(T("读不到：", "Unavailable - ") + e.GetType().Name + " " + e.Message); }
+        if (s.Lines.Count == 0) s.Lines.Add(T("无", "None"));
         list.Add(s);
     }
 
@@ -129,8 +143,8 @@ internal static class BuildProbe
         bool endless = false;
         try { cycle = global::WarCache.CurCycle; round = global::WarCache.CurRound; room = global::WarCache.CurRoom; } catch { }
         try { mode = global::WarCache.PlayMode; season = global::WarCache.SeasonNum; endless = global::WarCache.EndlessJourney; } catch { }
-        sb.Append("轮回 ").Append(cycle).Append(" 层 · 第 ").Append(round).Append(" 幕 第 ").Append(room).Append(" 关 · 模式 ")
-          .Append(mode).Append(" · 赛季 ").Append(season).Append(endless ? " · 无垠梦境" : "");
+        sb.Append(T("轮回 ", "Reincarnation ")).Append(cycle).Append(T(" 层 · 第 ", " · Act ")).Append(round).Append(T(" 幕 第 ", " · Stage ")).Append(room).Append(T(" 关 · 模式 ", " · Mode "))
+          .Append(mode).Append(T(" · 赛季 ", " · Season ")).Append(season).Append(endless ? T(" · 无垠梦境", " · Endless Dream") : "");
         s.Lines.Add(sb.ToString());
         s.Log = $"cycle={cycle} round={round} room={room} mode={mode} season={season} endless={endless}";
         s.Sig = cycle + "/" + mode + "/" + season;
@@ -148,13 +162,13 @@ internal static class BuildProbe
                     names.Add(Nm(TPattern, id) ?? id.ToString(CultureInfo.InvariantCulture));
                     ids.Append(id).Append(',');
                 }
-            s.Lines.Add("怪奇梦境：" + (names.Count > 0 ? string.Join("、", names) : "未选"));
+            s.Lines.Add(T("怪奇梦境：", "Bizarre Dream - ") + (names.Count > 0 ? string.Join(T("、", ", "), names) : T("未选", "None")));
             s.File.Add("组队数据：主玩法 " + team.m_Pattern + " · 轮回 " + team.m_Cycle + " · 无垠 " + team.m_Endless + " · 赛季 " +
                        team.m_Season + " · 玩法编号 " + team.PatternID + " · 难度 " + Ints(team.m_MultiDifficulty) +
                        " · 模式类型 " + Ints(team.m_ModeTypes) + " · 人数 " + team.TeamCnt);
             s.Log += $" patterns=[{ids}] teamCycle={team.m_Cycle} endlessLayer={team.m_Endless} pattern={team.m_Pattern}";
             s.Sig += "/" + ids;
-            s.Short = "局况：轮回 " + cycle + " 层 · 怪奇梦境 " + (names.Count > 0 ? string.Join("、", names) : "未选");
+            s.Short = T("局况：轮回 ", "Reincarnation ") + cycle + T(" 层 · 怪奇梦境 ", " · Bizarre Dream ") + (names.Count > 0 ? string.Join(T("、", ", "), names) : T("未选", "None"));
         }
         try
         {
@@ -170,7 +184,7 @@ internal static class BuildProbe
             {
                 var t = new StringBuilder();
                 foreach (var kv in ra) t.Append(t.Length > 0 ? " · " : "").Append(kv.Key).Append('=').Append(kv.Value);
-                s.Lines.Add("百里单骑：" + t);
+                s.Lines.Add(T("百里单骑：", "Lone Wolf - ") + t);
             }
         }
         catch { }
@@ -190,7 +204,7 @@ internal static class BuildProbe
         order.Sort((a, b) => a.pos.CompareTo(b.pos));
         if (cur != 0 && !order.Exists(o => o.id == cur)) order.Add((-1, cur));
         if (dep != 0 && !order.Exists(o => o.id == dep)) order.Add((-2, dep));
-        var shortSb = new StringBuilder("武器：");
+        var shortSb = new StringBuilder(T("武器：", "Weapons - "));
         var log = new StringBuilder();
         var sig = new StringBuilder();
         foreach (var (pos, id) in order)
@@ -198,23 +212,23 @@ internal static class BuildProbe
             if (id == 0 || !seen.Add(id)) continue;
             global::NewItemProp ip = null;
             try { ip = global::Item.ItemManager.GetItemByID(id)?.SIProp; } catch { }
-            if (ip == null) { s.Lines.Add("栏位 " + pos + "：物品 " + id + " 读不到属性"); continue; }
+            if (ip == null) { s.Lines.Add(T("栏位 ", "Slot ") + pos + T("：物品 ", " · Item ") + id + T(" 读不到属性", " stats unavailable")); continue; }
             int sid = ip.SID;
-            string name = DamageProbe.WeaponName(sid) ?? ("武器 " + sid);
-            string role = id == cur ? "手持" : id == dep ? "副手（双持）" : "备用";
-            s.Lines.Add("【" + role + "】" + name + " · 编号 " + sid + " · 品质 " + ip.Quality + " · 等级 " + ip.Level + " · 栏位 " + pos);
+            string name = DamageProbe.WeaponName(sid) ?? (T("武器 ", "Weapon ") + sid);
+            string role = id == cur ? T("手持", "Equipped") : id == dep ? T("副手（双持）", "Off hand") : T("备用", "Reserve");
+            s.Lines.Add(T("【", "[") + role + T("】", "] ") + name + T(" · 编号 ", " · ID ") + sid + T(" · 品质 ", " · Quality ") + ip.Quality + T(" · 等级 ", " · Level ") + ip.Level + T(" · 栏位 ", " · Slot ") + pos);
             var ins = Inscriptions(ip.Inscription);
-            if (ins.Length > 0) s.Lines.Add("　铭刻：" + ins);
+            if (ins.Length > 0) s.Lines.Add(T("　铭刻：", "  Inscriptions - ") + ins);
             var share = Inscriptions(ip.ShareInscription);
-            if (share.Length > 0) s.Lines.Add("　共享铭刻：" + share);
+            if (share.Length > 0) s.Lines.Add(T("　共享铭刻：", "  Shared inscriptions - ") + share);
             var seal = Inscriptions(ip.SealedInscription);
-            if (seal.Length > 0) s.Lines.Add("　封印铭刻：" + seal);
+            if (seal.Length > 0) s.Lines.Add(T("　封印铭刻：", "  Sealed inscriptions - ") + seal);
             var dis = Inscriptions(ip.DisableInscription);
-            if (dis.Length > 0) s.Lines.Add("　失效铭刻：" + dis);
+            if (dis.Length > 0) s.Lines.Add(T("　失效铭刻：", "  Inactive inscriptions - ") + dis);
             var enh = Enhances(ip.Enhance);
-            if (enh.Length > 0) s.Lines.Add("　词缀：" + enh);
-            s.Lines.Add("　属性：" + Props(ip, ItemProps));
-            shortSb.Append(name).Append(id == cur ? "（手持）" : "").Append("；");
+            if (enh.Length > 0) s.Lines.Add(T("　词缀：", "  Modifiers - ") + enh);
+            s.Lines.Add(T("　属性：", "  Stats - ") + Props(ip, ItemProps));
+            shortSb.Append(name).Append(id == cur ? T("（手持）", " (equipped)") : "").Append(T("；", " / "));
             log.Append($"[{role} sid={sid} lv={ip.Level} q={ip.Quality} ins={Ints(ip.Inscription)} enh={Nested(ip.Enhance)}] ");
             sig.Append(sid).Append(':').Append(Ints(ip.Inscription)).Append(':').Append(ip.Level).Append(';');
         }
@@ -234,8 +248,8 @@ internal static class BuildProbe
         for (int i = 0; i < l.Count && i < ListMax; i++)
         {
             int id = l[i];
-            if (sb.Length > 0) sb.Append('、');
-            sb.Append(Nm(TInscr, id) ?? ("铭刻 " + id));
+            if (sb.Length > 0) sb.Append(T("、", ", "));
+            sb.Append(Nm(TInscr, id) ?? (T("铭刻 ", "Inscription ") + id));
         }
         return sb.ToString();
     }
@@ -248,8 +262,8 @@ internal static class BuildProbe
         {
             var e = l[i];
             if (e == null || e.Count == 0) continue;
-            if (sb.Length > 0) sb.Append('、');
-            sb.Append(Nm(TEnh, e[0]) ?? ("词缀 " + e[0]));
+            if (sb.Length > 0) sb.Append(T("、", ", "));
+            sb.Append(Nm(TEnh, e[0]) ?? (T("词缀 ", "Modifier ") + e[0]));
             if (e.Count > 1) sb.Append('（').Append(IntsList(e, 1)).Append('）');
         }
         return sb.ToString();
@@ -275,19 +289,19 @@ internal static class BuildProbe
             try { off = r.IsForceDisable; } catch { }
             if (grade >= 2) enhanced++;
             if (off) disabled++;
-            string name = Nm(TRelic, sid) ?? ("秘卷 " + sid);
-            string line = name + (grade >= 2 ? "（强化）" : "") + (off ? "（被禁用）" : "") + " · 品质 " + r.Quality;
+            string name = Nm(TRelic, sid) ?? (T("秘卷 ", "Scroll ") + sid);
+            string line = name + (grade >= 2 ? T("（强化）", " (enhanced)") : "") + (off ? T("（被禁用）", " (disabled)") : "") + T(" · 品质 ", " · Quality ") + r.Quality;
             rows.Add((r.Quality, sid, line, RelicDesc(sid, grade >= 2 ? 2 : 1)));
             log.Append(sid).Append(grade >= 2 ? "+" : "").Append(off ? "!" : "").Append(',');
             sig.Append(sid).Append(':').Append(grade).Append(';');
         }
         rows.Sort((a, b) => a.q != b.q ? b.q.CompareTo(a.q) : a.sid.CompareTo(b.sid));
-        s.Lines.Add("共 " + rows.Count + " 个，强化 " + enhanced + (disabled > 0 ? "，被禁用 " + disabled : ""));
+        s.Lines.Add(T("共 ", "Total ") + rows.Count + T(" 个，强化 ", " · Enhanced ") + enhanced + (disabled > 0 ? T("，被禁用 ", ", disabled ") + disabled : ""));
         var names = new StringBuilder();
         foreach (var r in rows)
         {
-            s.File.Add("　" + r.line + (r.desc != null ? "：" + r.desc : ""));
-            if (names.Length > 0) names.Append('、');
+            s.File.Add(T("　", "  ") + r.line + (r.desc != null ? T("：", " - ") + r.desc : ""));
+            if (names.Length > 0) names.Append(T("、", ", "));
             names.Append(r.line.Split(' ')[0]);
         }
         s.Lines.Add(names.ToString());
@@ -298,14 +312,14 @@ internal static class BuildProbe
             {
                 var t = new StringBuilder();
                 for (int i = 0; i < extra.Count && i < ListMax; i++)
-                    if (extra[i] != null) t.Append(t.Length > 0 ? "、" : "").Append(Nm(TRelic, extra[i].RelicID) ?? ("秘卷 " + extra[i].RelicID));
-                s.Lines.Add("额外秘卷栏：" + t);
+                    if (extra[i] != null) t.Append(t.Length > 0 ? T("、", ", ") : "").Append(Nm(TRelic, extra[i].RelicID) ?? (T("秘卷 ", "Scroll ") + extra[i].RelicID));
+                s.Lines.Add(T("额外秘卷栏：", "Extra slots - ") + t);
             }
         }
         catch { }
         s.Log = $"n={rows.Count} enhanced={enhanced} disabled={disabled} sids=[{log}]";
         s.Sig = sig.ToString();
-        s.Short = "秘卷 " + rows.Count + " 个：" + names;
+        s.Short = T("秘卷 ", "Scroll ") + rows.Count + T(" 个：", " - ") + names;
     }
 
     private static readonly Regex Tags = new("<[^>]*>", RegexOptions.Compiled);
@@ -350,14 +364,14 @@ internal static class BuildProbe
         {
             var t = kv.Value;
             if (t == null) continue;
-            rows.Add((t.TalentID, (Nm(TTalent, t.TalentID) ?? ("觉醒 " + t.TalentID)) + " " + t.BaseGrade + "/" + t.MaxGrade + " 级" +
-                                  (t.IsRare ? "（稀有）" : "")));
+            rows.Add((t.TalentID, (Nm(TTalent, t.TalentID) ?? (T("觉醒 ", "Ascension ") + t.TalentID)) + " " + t.BaseGrade + "/" + t.MaxGrade + T(" 级", " levels") +
+                                  (t.IsRare ? T("（稀有）", " (rare)") : "")));
         }
         rows.Sort((a, b) => a.id.CompareTo(b.id));
         var sb = new StringBuilder();
         var sig = new StringBuilder();
-        foreach (var r in rows) { sb.Append(sb.Length > 0 ? "、" : "").Append(r.text); sig.Append(r.id).Append(','); }
-        s.Lines.Add("共 " + rows.Count + " 个：" + sb);
+        foreach (var r in rows) { sb.Append(sb.Length > 0 ? T("、", ", ") : "").Append(r.text); sig.Append(r.id).Append(','); }
+        s.Lines.Add(T("共 ", "Total ") + rows.Count + T(" 个：", " - ") + sb);
         s.Log = $"n={rows.Count} [{sig}]";
         s.Sig = sig.ToString();
     }
@@ -376,11 +390,11 @@ internal static class BuildProbe
             var b = kv.Value;
             if (b == null) continue;
             n++;
-            sb.Append(sb.Length > 0 ? "、" : "").Append(Nm(TBene, b.BenedictionSID) ?? ("灵佑 " + b.BenedictionSID))
-              .Append(b.Level > 1 ? " " + b.Level + " 级" : "").Append(b.layer > 0 ? " " + b.layer + " 层" : "").Append(b.Exclusive ? "（专属）" : "");
+            sb.Append(sb.Length > 0 ? T("、", ", ") : "").Append(Nm(TBene, b.BenedictionSID) ?? (T("灵佑 ", "Blessing ") + b.BenedictionSID))
+              .Append(b.Level > 1 ? " " + b.Level + T(" 级", " levels") : "").Append(b.layer > 0 ? " " + b.layer + T(" 层", " stacks") : "").Append(b.Exclusive ? T("（专属）", " (exclusive)") : "");
             sig.Append(b.BenedictionSID).Append(':').Append(b.Level).Append(',');
         }
-        s.Lines.Add("共 " + n + " 个：" + sb);
+        s.Lines.Add(T("共 ", "Total ") + n + T(" 个：", " - ") + sb);
         s.Log = $"n={n} [{sig}]";
         s.Sig = sig.ToString();
     }
@@ -406,8 +420,8 @@ internal static class BuildProbe
             if (o == null) continue;
             total++;
             int state = (int)o.activeState;
-            string name = SuitName(o.SID) ?? ("套装 " + o.SID);
-            string grade = o.maxGrade > 1 ? " " + o.curGrade + "/" + o.maxGrade + " 级" : "";
+            string name = SuitName(o.SID) ?? (T("套装 ", "Link ") + o.SID);
+            string grade = o.maxGrade > 1 ? " " + o.curGrade + "/" + o.maxGrade + T(" 级", " levels") : "";
             if (state == 2)
             {
                 active.Add(name + grade);
@@ -419,22 +433,22 @@ internal static class BuildProbe
             {
                 int need = Math.Max(o.NeedConditionCount, 1);
                 int miss = Math.Max(0, need - o.curMeetNum);
-                partial.Add((miss, name + " " + o.curMeetNum + "/" + need + "（" + Missing(o) + "）"));
+                partial.Add((miss, name + " " + o.curMeetNum + "/" + need + T("（", " (") + Missing(o) + T("）", ")")));
                 s.File.Add("　未激活 " + name + " " + o.curMeetNum + "/" + need + "：" + SuitDesc(o.SID) + " · 条件：" + Conditions(o));
             }
         }
         partial.Sort((a, b) => a.miss.CompareTo(b.miss));
-        s.Lines.Add("已激活 " + active.Count + "：" + (active.Count > 0 ? string.Join("、", active) : "无"));
+        s.Lines.Add(T("已激活 ", "Active ") + active.Count + T("：", " - ") + (active.Count > 0 ? string.Join(T("、", ", "), active) : T("无", "None")));
         if (partial.Count > 0)
         {
-            var sb = new StringBuilder("差一点：");
-            for (int i = 0; i < partial.Count && i < 8; i++) sb.Append(i > 0 ? "；" : "").Append(partial[i].text);
+            var sb = new StringBuilder(T("差一点：", "Almost complete - "));
+            for (int i = 0; i < partial.Count && i < 8; i++) sb.Append(i > 0 ? T("；", " / ") : "").Append(partial[i].text);
             s.Lines.Add(sb.ToString());
         }
         s.File.Add("说明：灵气连接 = 秘卷 / 武器 / 觉醒 / 灵佑的特定组合给的额外效果（怪奇梦境「灵气连接」）；共列出 " + total + " 个已登记的套装。");
         s.Log = $"total={total} active=[{log}] partial={partial.Count}";
         s.Sig = sig.ToString();
-        s.Short = "灵气连接：" + (active.Count > 0 ? string.Join("、", active) : "无");
+        s.Short = T("灵气连接：", "Spiritual Links - ") + (active.Count > 0 ? string.Join(T("、", ", "), active) : T("无", "None"));
     }
 
     /// <summary>The suit's conditions that are not met, by the table's own condition text.</summary>
@@ -448,7 +462,7 @@ internal static class BuildProbe
         {
             var c = kv.Value;
             if (c == null || c.Meet != 0) continue;
-            if (sb.Length > 0) sb.Append('、');
+            if (sb.Length > 0) sb.Append(T("、", ", "));
             sb.Append(CondText(table, kv.Key, c.SID));
         }
         return sb.Length == 0 ? "-" : sb.ToString();
@@ -464,8 +478,8 @@ internal static class BuildProbe
         {
             var c = kv.Value;
             if (c == null) continue;
-            if (sb.Length > 0) sb.Append('、');
-            sb.Append(c.Meet != 0 ? "✓" : "✗").Append(CondText(table, kv.Key, c.SID));
+            if (sb.Length > 0) sb.Append(T("、", ", "));
+            sb.Append(c.Meet != 0 ? T("✓", "[+]") : T("✗", "[-]")).Append(CondText(table, kv.Key, c.SID));
         }
         return sb.ToString();
     }
@@ -481,7 +495,7 @@ internal static class BuildProbe
             }
         }
         catch { }
-        return "条件 " + sid;
+        return T("条件 ", "Condition ") + sid;
     }
 
     private static global::DataHelper.suitdataclass SuitRow(int sid)
@@ -522,7 +536,7 @@ internal static class BuildProbe
         int season = 0;
         try { season = global::WarCache.SeasonNum; } catch { }
         var m = global::S8Manager._instance;
-        if (m == null) { s.Lines.Add("这一局没有魂坠系统（赛季 " + season + "）"); return; }
+        if (m == null) { s.Lines.Add(T("这一局没有魂坠系统（赛季 ", "Soul Pendants unavailable (season ") + season + T("）", ")")); return; }
         var sig = new StringBuilder();
         var log = new StringBuilder();
         int equipped = 0;
@@ -536,14 +550,14 @@ internal static class BuildProbe
             {
                 var g = kv.Value;
                 if (g == null) continue;
-                string a = g.abilility != null ? (Nm(TS8Abil, g.abilility.sid) ?? ("能力 " + g.abilility.sid)) + " " + g.abilility.level + " 级" : "";
-                string t = (Nm(TS8Gem, g.sid) ?? ("魂玉 " + g.sid)) + " · 品质 " + g.quality + (a.Length > 0 ? " · " + a : "");
-                if (g.pos > 0) { on.Add((g.pos, "槽 " + g.pos + "：" + t)); sig.Append(g.sid).Append('@').Append(g.pos).Append(','); log.Append(g.sid).Append('@').Append(g.pos).Append(','); }
+                string a = g.abilility != null ? (Nm(TS8Abil, g.abilility.sid) ?? (T("能力 ", "Ability ") + g.abilility.sid)) + " " + g.abilility.level + T(" 级", " levels") : "";
+                string t = (Nm(TS8Gem, g.sid) ?? (T("魂玉 ", "Jade ") + g.sid)) + T(" · 品质 ", " · Quality ") + g.quality + (a.Length > 0 ? " · " + a : "");
+                if (g.pos > 0) { on.Add((g.pos, T("槽 ", "Slot ") + g.pos + T("：", " - ") + t)); sig.Append(g.sid).Append('@').Append(g.pos).Append(','); log.Append(g.sid).Append('@').Append(g.pos).Append(','); }
                 else bag.Add(t);
             }
             on.Sort((x, y) => x.pos.CompareTo(y.pos));
-            var sb = new StringBuilder("魂玉（已镶嵌 " + on.Count + "）：");
-            for (int i = 0; i < on.Count; i++) sb.Append(i > 0 ? "；" : "").Append(on[i].t);
+            var sb = new StringBuilder(T("魂玉（已镶嵌 ", "Socketed Jades (") + on.Count + T("）：", ") - "));
+            for (int i = 0; i < on.Count; i++) sb.Append(i > 0 ? T("；", " / ") : "").Append(on[i].t);
             s.Lines.Add(sb.ToString());
             if (bag.Count > 0) s.File.Add("魂玉（未镶嵌 " + bag.Count + "）：" + string.Join("；", bag));
         }
@@ -555,26 +569,26 @@ internal static class BuildProbe
                 var t = kv.Value;
                 if (t == null) continue;
                 var sb = new StringBuilder();
-                sb.Append(t.id == equipped ? "【装备】" : "　").Append(Nm(TS8Third, t.sid) ?? ("魂坠 " + t.sid)).Append(" · 品质 ").Append(t.quality);
+                sb.Append(t.id == equipped ? T("【装备】", "[Equipped] ") : T("　", "  ")).Append(Nm(TS8Third, t.sid) ?? (T("魂坠 ", "Pendant ") + t.sid)).Append(T(" · 品质 ", " · Quality ")).Append(t.quality);
                 var al = t.abilityList;
                 if (al != null)
                     for (int i = 0; i < al.Count && i < ListMax; i++)
-                        if (al[i] != null) sb.Append(" · ").Append(Nm(TS8Abil, al[i].sid) ?? ("能力 " + al[i].sid)).Append(' ').Append(al[i].level).Append(" 级");
+                        if (al[i] != null) sb.Append(" · ").Append(Nm(TS8Abil, al[i].sid) ?? (T("能力 ", "Ability ") + al[i].sid)).Append(' ').Append(al[i].level).Append(T(" 级", " levels"));
                 var ad = t.attrDict;
                 if (ad != null && ad.Count > 0)
                 {
                     sb.Append(" · ");
                     foreach (var a in ad) sb.Append(a.Key).Append('=').Append(a.Value).Append(' ');
                 }
-                if (t.AutoSkill) sb.Append("（自动释放）");
-                s.Lines.Add("魂坠" + sb.ToString().TrimEnd());
+                if (t.AutoSkill) sb.Append(T("（自动释放）", " (auto-cast)"));
+                s.Lines.Add(T("魂坠", "Pendant ") + sb.ToString().TrimEnd());
                 if (t.id == equipped) { sig.Append("T").Append(t.sid).Append(','); log.Append("third=").Append(t.sid).Append(' '); }
             }
         }
         int sp = 0, cp = 0;
         try { sp = m.InWarSpecialPassive; cp = m.CurSpecialPassive; } catch { }
         if (sp != 0 || cp != 0)
-            s.Lines.Add("魂印：" + (Nm(TS8Pass, sp != 0 ? sp : cp) ?? ("魂印 " + (sp != 0 ? sp : cp))));
+            s.Lines.Add(T("魂印：", "Seal - ") + (Nm(TS8Pass, sp != 0 ? sp : cp) ?? (T("魂印 ", "Seal ") + (sp != 0 ? sp : cp))));
         var spd = m.S8SpecialPassive;
         if (spd != null && spd.Count > 0)
         {
@@ -589,7 +603,7 @@ internal static class BuildProbe
         sig.Append("P").Append(sp);
         s.Log = $"season={season} gems=[{log}] seal={sp}/{cp}";
         s.Sig = sig.ToString();
-        s.Short = "妖魂万象：" + (s.Lines.Count > 0 ? s.Lines[0] : "-");
+        s.Short = T("妖魂万象：", "Season 8 - ") + (s.Lines.Count > 0 ? s.Lines[0] : "-");
     }
 
     // ---- 天降大任 (evidence B13)
@@ -605,14 +619,14 @@ internal static class BuildProbe
         {
             var t = tasks[i];
             if (t == null) continue;
-            string st = t.Status == 1 ? "进行中" : t.Status == 2 ? "已完成" : t.Status == 3 ? "失败" : "状态 " + t.Status;
+            string st = t.Status == 1 ? T("进行中", "In progress") : t.Status == 2 ? T("已完成", "Complete") : t.Status == 3 ? T("失败", "Failed") : T("状态 ", "Status ") + t.Status;
             var sb = new StringBuilder();
-            sb.Append(Nm(TTask, t.SID) ?? ("任务 " + t.SID)).Append(" · ").Append(st);
+            sb.Append(Nm(TTask, t.SID) ?? (T("任务 ", "Task ") + t.SID)).Append(" · ").Append(st);
             if (sched != null && sched.ContainsKey(t.ID) && sched[t.ID] != null)
             {
                 var l = sched[t.ID];
                 for (int k = 0; k < l.Count; k++)
-                    if (l[k] != null) sb.Append(" · 进度 ").Append(l[k].NowSchedule).Append('/').Append(l[k].TotalSchedule);
+                    if (l[k] != null) sb.Append(T(" · 进度 ", " · Progress ")).Append(l[k].NowSchedule).Append('/').Append(l[k].TotalSchedule);
             }
             s.Lines.Add(sb.ToString());
             string gain = TaskStatus(t.SID, true), loss = TaskStatus(t.SID, false);
@@ -633,7 +647,7 @@ internal static class BuildProbe
             var st = gain ? d[sid].GainStatus : d[sid].DiminishStatus;
             if (st == null) return "";
             var sb = new StringBuilder();
-            foreach (var kv in st) if (kv.Value != null) sb.Append(sb.Length > 0 ? "；" : "").Append(Tags.Replace(kv.Value.Desc ?? "", ""));
+            foreach (var kv in st) if (kv.Value != null) sb.Append(sb.Length > 0 ? T("；", " / ") : "").Append(Tags.Replace(kv.Value.Desc ?? "", ""));
             return sb.ToString();
         }
         catch { return ""; }
@@ -654,10 +668,10 @@ internal static class BuildProbe
             int sid = o.SID;
             string name = Nm(TState, sid);
             bool show = StateShowable(sid);
-            if (string.IsNullOrEmpty(name)) name = "状态 " + sid;
+            if (string.IsNullOrEmpty(name)) name = T("状态 ", "Status ") + sid;
             var sb = new StringBuilder(name);
             if (o.Count > 1 || o.MaxCount > 1) sb.Append(" ×").Append(o.Count).Append(o.MaxCount > 1 ? "/" + o.MaxCount : "");
-            if (o.RemainTime > 0 && o.RemainTime < 1e6f) sb.Append(" 剩 ").Append(o.RemainTime.ToString("0.#", CultureInfo.InvariantCulture)).Append(" 秒");
+            if (o.RemainTime > 0 && o.RemainTime < 1e6f) sb.Append(T(" 剩 ", " · Remaining ")).Append(o.RemainTime.ToString("0.#", CultureInfo.InvariantCulture)).Append(T(" 秒", " s"));
             var file = new StringBuilder("　").Append(sid).Append(' ').Append(sb).Append(" · 显示层数 ").Append(o.ViewCount)
                 .Append(" · 来源 ").Append(o.Attacker).Append(o.IsImmortal ? " · 常驻" : "");
             var pd = o.stateParamDict;
@@ -676,9 +690,9 @@ internal static class BuildProbe
             if (shown < StateMax) s.File.Add(r.file);
             if (!r.show) continue;
             shown++;
-            line.Append(line.Length > 0 ? "、" : "").Append(r.text);
+            line.Append(line.Length > 0 ? T("、", ", ") : "").Append(r.text);
         }
-        s.Lines.Insert(0, "共 " + rows.Count + " 个状态，其中界面会显示的 " + shown + " 个：" + (line.Length > 0 ? line.ToString() : "无"));
+        s.Lines.Insert(0, T("共 ", "Total ") + rows.Count + T(" 个状态，其中界面会显示的 ", " effects · Shown ") + shown + T(" 个：", " - ") + (line.Length > 0 ? line.ToString() : T("无", "None")));
         if (hero) s.Log = $"n={rows.Count} shown={shown}";
     }
 
@@ -705,7 +719,7 @@ internal static class BuildProbe
     {
         var p = global::HeroCtrlMgr.HeroObj?.playerProp;
         if (p == null) return;
-        s.Lines.Add("生命 " + p.HP + "/" + p.HPMax + " · 护甲 " + p.Armor + "/" + p.ArmorMax + " · 护盾 " + p.Shield + "/" + p.ShieldMax);
+        s.Lines.Add(T("生命 ", "HP ") + p.HP + "/" + p.HPMax + T(" · 护甲 ", " · Armor ") + p.Armor + "/" + p.ArmorMax + T(" · 护盾 ", " · Shield ") + p.Shield + "/" + p.ShieldMax);
         s.File.Add("全部非零属性：" + Props(p, PlayerProps));
     }
 
@@ -720,22 +734,22 @@ internal static class BuildProbe
         int ft = (int)o.FightType;
         int cat = (ft & 0x800F000) == 0x8004000 ? 2 : (ft & 0x800F000) == 0x8002000 ? 1 : 0;
         var p = o.playerProp;
-        var head = new StringBuilder(cat == 2 ? "首领 " : cat == 1 ? "精英 " : "普通 ").Append(o.SID);
+        var head = new StringBuilder(cat == 2 ? T("首领 ", "Boss ") : cat == 1 ? T("精英 ", "Elite ") : T("普通 ", "Normal ")).Append(o.SID);
         if (p != null)
-            head.Append(" · 生命 ").Append(DpsMeter.Cn(p.HP)).Append('/').Append(DpsMeter.Cn(p.HPMax)).Append(" · 护甲 ").Append(DpsMeter.Cn(p.Armor))
-                .Append('/').Append(DpsMeter.Cn(p.ArmorMax)).Append(" · 护盾 ").Append(DpsMeter.Cn(p.Shield)).Append('/').Append(DpsMeter.Cn(p.ShieldMax));
+            head.Append(T(" · 生命 ", " · HP ")).Append(UiLanguage.Number(p.HP)).Append('/').Append(UiLanguage.Number(p.HPMax)).Append(T(" · 护甲 ", " · Armor ")).Append(UiLanguage.Number(p.Armor))
+                .Append('/').Append(UiLanguage.Number(p.ArmorMax)).Append(T(" · 护盾 ", " · Shield ")).Append(UiLanguage.Number(p.Shield)).Append('/').Append(UiLanguage.Number(p.ShieldMax));
         s.Lines.Add(head.ToString());
         MonsterExtras(o, s.Lines, null);
         var stack = global::UIScript.MonsterRelicManager.monsterRelicStackDict;
         if (stack != null && stack.ContainsKey(id) && stack[id] != null && stack[id].Count > 0)
         {
-            var sb = new StringBuilder("秘卷叠层：");
-            foreach (var kv in stack[id]) sb.Append(Nm(TMonRelic, kv.Key) ?? ("怪物秘卷 " + kv.Key)).Append('×').Append(kv.Value).Append(' ');
+            var sb = new StringBuilder(T("秘卷叠层：", "Scroll stacks - "));
+            foreach (var kv in stack[id]) sb.Append(Nm(TMonRelic, kv.Key) ?? (T("怪物秘卷 ", "Monster Scroll ") + kv.Key)).Append('×').Append(kv.Value).Append(' ');
             s.Lines.Add(sb.ToString().TrimEnd());
         }
         var st = new Section();
         ReadStates(st, id, false);
-        foreach (var l in st.Lines) s.Lines.Add("状态：" + l);
+        foreach (var l in st.Lines) s.Lines.Add(T("状态：", "Effects - ") + l);
         s.File.AddRange(st.File);
         if (p != null) s.File.Add("全部非零属性：" + Props(p, PlayerProps));
     }
@@ -751,23 +765,23 @@ internal static class BuildProbe
             var sb = new StringBuilder();
             foreach (var kv in rd)
             {
-                string n = Nm(TMonRelic, kv.Key) ?? ("怪物秘卷 " + kv.Key);
+                string n = Nm(TMonRelic, kv.Key) ?? (T("怪物秘卷 ", "Monster Scroll ") + kv.Key);
                 if (hist != null) { hist.TryGetValue(n, out int c); hist[n] = c + 1; }
-                sb.Append(sb.Length > 0 ? "、" : "").Append(n);
+                sb.Append(sb.Length > 0 ? T("、", ", ") : "").Append(n);
             }
-            lines?.Add("怪物秘卷：" + sb);
+            lines?.Add(T("怪物秘卷：", "Monster Scrolls - ") + sb);
         }
         int plus = bar.attrPlusSid, af = bar.monsterafSid;
         if (hist != null)
         {
-            if (plus != 0) { string k = "妖化 " + plus; hist.TryGetValue(k, out int c); hist[k] = c + 1; }
-            if (af != 0) { string k = "词缀 " + af; hist.TryGetValue(k, out int c); hist[k] = c + 1; }
-            if (bar.IsSuper) { hist.TryGetValue("超级", out int c); hist["超级"] = c + 1; }
-            if (bar.IsIntensify) { hist.TryGetValue("强化", out int c); hist["强化"] = c + 1; }
+            if (plus != 0) { string k = T("妖化 ", "Demonic ") + plus; hist.TryGetValue(k, out int c); hist[k] = c + 1; }
+            if (af != 0) { string k = T("词缀 ", "Modifier ") + af; hist.TryGetValue(k, out int c); hist[k] = c + 1; }
+            if (bar.IsSuper) { string k = T("超级", "Super"); hist.TryGetValue(k, out int c); hist[k] = c + 1; }
+            if (bar.IsIntensify) { string k = T("强化", "Enhanced"); hist.TryGetValue(k, out int c); hist[k] = c + 1; }
         }
         if (lines != null && (plus != 0 || af != 0 || bar.IsSuper || bar.IsIntensify || bar.IsWeak))
-            lines.Add("词缀：妖化 " + plus + " · 怪物词缀 " + af + (bar.IsSuper ? " · 超级" : "") + (bar.IsIntensify ? " · 强化" : "") +
-                      (bar.IsWeak ? " · 虚弱" : ""));
+            lines.Add(T("词缀：妖化 ", "Demonic modifier ") + plus + T(" · 怪物词缀 ", " · Enemy modifier ") + af + (bar.IsSuper ? T(" · 超级", " · Super") : "") + (bar.IsIntensify ? T(" · 强化", " · Enhanced") : "") +
+                      (bar.IsWeak ? T(" · 虚弱", " · Weakened") : ""));
     }
 
     private static void ReadMonsters(Section s)
@@ -786,9 +800,9 @@ internal static class BuildProbe
         }
         var rows = new List<KeyValuePair<string, int>>(hist);
         rows.Sort((a, b) => b.Value.CompareTo(a.Value));
-        var sb = new StringBuilder("正在追踪的 " + n + " 个怪物：");
-        for (int i = 0; i < rows.Count && i < 16; i++) sb.Append(i > 0 ? "、" : "").Append(rows[i].Key).Append('×').Append(rows[i].Value);
-        if (rows.Count == 0) sb.Append("没有秘卷或词缀");
+        var sb = new StringBuilder(T("正在追踪的 ", "Tracking ") + n + T(" 个怪物：", " enemies - "));
+        for (int i = 0; i < rows.Count && i < 16; i++) sb.Append(i > 0 ? T("、", ", ") : "").Append(rows[i].Key).Append('×').Append(rows[i].Value);
+        if (rows.Count == 0) sb.Append(T("没有秘卷或词缀", "No scrolls or modifiers"));
         s.Lines.Add(sb.ToString());
     }
 
@@ -806,18 +820,18 @@ internal static class BuildProbe
         if (sd != null && sd.ContainsKey(hero)) season = sd[hero];
         var rd = global::TeamWarData.teamerRelifeDict;
         if (rd != null && rd.ContainsKey(hero)) relife = rd[hero];
-        s.Lines.Add("总伤害 " + (dmg >= 0 ? DpsMeter.Cn((long)dmg) + "（" + dmg.ToString("0", CultureInfo.InvariantCulture) + "）" : "-") +
-                    " · 赛季伤害 " + (season >= 0 ? DpsMeter.Cn((long)season) : "-") + " · 复活 " + (relife >= 0 ? relife.ToString(CultureInfo.InvariantCulture) : "-") +
-                    (Settings.StatusHudTotalDamage.Value ? "" : "（状态栏「总伤害」关着时，这是最后一次长按 C 的数据）"));
+        s.Lines.Add(T("总伤害 ", "Total damage ") + (dmg >= 0 ? UiLanguage.Number((long)dmg) + T("（", " (") + dmg.ToString("0", CultureInfo.InvariantCulture) + T("）", ")") : "-") +
+                    T(" · 赛季伤害 ", " · Season damage ") + (season >= 0 ? UiLanguage.Number((long)season) : "-") + T(" · 复活 ", " · Revives ") + (relife >= 0 ? relife.ToString(CultureInfo.InvariantCulture) : "-") +
+                    (Settings.StatusHudTotalDamage.Value ? "" : T("（状态栏「总伤害」关着时，这是最后一次长按 C 的数据）", " (total damage HUD off, last team panel reading)")));
         var ed = global::TeamWarData.teamerExtraDict;
         if (ed != null && ed.ContainsKey(hero) && ed[hero] != null)
         {
-            var sb = new StringBuilder("分类（原始键值，含义未确认）：");
+            var sb = new StringBuilder(T("分类（原始键值，含义未确认）：", "Raw categories (meanings unconfirmed) - "));
             int n = 0;
             foreach (var t in ed[hero])
             {
                 if (t.Value == null) continue;
-                sb.Append(n++ > 0 ? "；" : "").Append(t.Key).Append(" → ");
+                sb.Append(n++ > 0 ? T("；", " / ") : "").Append(t.Key).Append(T(" → ", " -> "));
                 int k = 0;
                 foreach (var e in t.Value)
                 {
