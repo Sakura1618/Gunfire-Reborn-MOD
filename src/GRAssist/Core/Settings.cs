@@ -115,6 +115,7 @@ internal static class Settings
     // it off is the whole revert.
     public static ConfigEntry<bool> AutoCombat;
     public static ConfigEntry<string> AutoCombatKey;
+    public static ConfigEntry<bool> RemoveDamageCaps;
 
     // v0.9.0 — feasibility §1/§3/§5/§6 (all default OFF, opt-in)
     public static ConfigEntry<bool> FovEnable;
@@ -682,6 +683,9 @@ internal static class Settings
         AutoCombatKey = cfg.Bind("Auto", "ToggleKey", "F6",
             "v0.35.0: keyboard key that switches 自动战斗 on/off in game (UnityEngine.KeyCode name, captured from the " +
             "panel; mouse buttons are refused). Empty = no key, the panel switch only. Default F6.");
+        RemoveDamageCaps = cfg.Bind("Combat", "RemoveDamageCaps", false,
+            "Automatically remove the shared weapon and skill hit limits in solo runs and runs you host, with safe damage readouts. " +
+            "Default off. Requires General/Enabled. See DAMAGE_CAPS.");
         // v0.9.0 — the four S-level features (all default OFF; see docs/evidence/feasibility.md §1/§3/§5/§6)
         RecoilOff = cfg.Bind("Aim", "NoRecoil", true,
             "v0.9.0: no recoil. A Harmony prefix on CameraCtrl.Recoil() is skipped, so the camera kick never " +

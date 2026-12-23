@@ -143,12 +143,13 @@ internal static class RunStats
 
         long delta = raw - _rawAnchor;
         if (delta < 0) { delta = 0; _rawAnchor = raw; }
-        long shown = (long)Math.Min(v, 9.0e18) + delta;
+        long shown = DamageCaps.AddForHud(v, delta);
         if (shown < _shown) shown = _shown;   // never backwards inside a run (a reply may lag the meter)
         _shown = shown;
         Volatile.Write(ref _damage, shown);
-        _damageText = "总伤害 " + DpsMeter.Cn(shown);
-        _damageTextEn = "Total damage " + UiLanguage.EnglishNumber(shown);
+        long display = DamageCaps.Display(shown);
+        _damageText = "总伤害 " + DpsMeter.Cn(display);
+        _damageTextEn = "Total damage " + UiLanguage.EnglishNumber(display);
 
         if (now >= _nextSummary)
         {

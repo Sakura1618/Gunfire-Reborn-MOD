@@ -115,7 +115,8 @@ internal static class ImGuiUi
     private const string UiCharsV470 = "觉醒灵佑连接妖魂万象坠印玉怪奇梦境降任务益盾层落祸福秒读";
     // v0.48.0: 刷伤助手 - scroll / monster-relic ratings, the candidate box, 地上的秘卷, 自动丢弃, 测量自动分段, 刷伤状态栏
     private const string UiCharsV480 = "炸脉少携翻补刺至挨鞭尸利燃烧碎攻疫初九焰电腐建议凑将丢依但克败筑系怎遇";
-    public static readonly string UiChars = "中文" + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 +
+    private const string UiCharsV500 = "除己房结算";
+    public static readonly string UiChars = "中文" + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
         "。一三上下不与两严个中为主久么义之也了人仅他以件任优会传位住体何保修候值偏停像先光入全关其具内再写冲准几出击函分" +
         "切判别到制前力加动助匠区半单即原去参反发取变叠只可合名后向否启命响商器回因围固圈在坐垂基增备复多大失头始子字它完" +
         "定宝实宽小就屏属工差已带帧常幕平并库底度延开式弱弹强当录影径微心必志态性总恢意戏或才打扩扳护拉择持按挡换据掉排探" +
@@ -814,13 +815,16 @@ internal static class ImGuiUi
     {
         bool auto = Eff.Auto;
         Section(T("自动战斗", "Auto combat"));
-        if (Grid("cb_a", 2))
+        if (Grid("cb_a", 3))
         {
             ImGui.TableNextColumn(); Check(T("总开关", "Enable mod"), Settings.Enabled,
                 T("关闭后所有功能停止，改过的游戏状态全部还原。", "Turn off all features and restore the game values changed by the mod."));
             ImGui.TableNextColumn(); Check(T("自动战斗", "Auto combat"), Settings.AutoCombat,
                 T("只需控制视角和移动：模组自己选目标、自己开火，无扩散、无后坐力、静默自瞄、子弹追踪、弹道预判、屏蔽武器吸附一起生效；被墙或盾牌挡住、打不到的目标不开火。关掉后各开关回到你自己的设置。默认关闭。",
                   "You control movement and the camera. The mod selects targets and shoots when it has a clear shot. It enables silent aim, tracking and lead, removes recoil and spread, and blocks weapon snap. Turn this off to use your own settings again."));
+            ImGui.TableNextColumn(); Check(T("解除伤害上限", "Remove damage caps"), Settings.RemoveDamageCaps,
+                T("单人或自己当房主时，自动解除武器和技能的单次伤害上限。超大数字只限制显示，不影响结算。默认关闭。",
+                  "Automatically remove the weapon and skill hit limits in solo runs and runs you host. Only the display of very large numbers is capped. Off by default."));
             ImGui.EndTable();
         }
         BindRow(T("切换键", "Toggle key"), Settings.AutoCombatKey, "auto",

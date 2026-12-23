@@ -1,6 +1,6 @@
 # GRAssist 使用手册
 
-适用模组版本 **v0.49.0**，游戏 build **27492174**。仅用于单人模式。
+适用模组版本 **v0.50.0**，游戏 build **27492174**。
 
 这份手册只写**当前版本**能用的东西：
 - 完整配置键表（自动生成）：[config-reference.md](config-reference.md)——面板上没有的细调参数都在这里，默认值就是模组自己的判断
@@ -31,7 +31,7 @@
 
 | 默认开 | 默认关 |
 |---|---|
-| 总开关、拉枪开关（按住 **Alt** 才拉枪）、**无后坐力、无扩散**、仅可见 / 严格可见、**跳过钱龙分身**、尊重游戏吸附、联动开火、双持两枪齐射、目标阵亡改追、实时状态栏、秒伤统计（只读）、跳过更新公告、暂停恢复；自动技能下的獒乌·精英双持、陆吾护盾（总开关「自动技能」默认关）；v0.48.0 秘卷标注、怪物秘卷标注（只读），以及伤害分析下的测量自动分段、刷伤状态栏（伤害分析本身默认关） | **自动战斗**、**自动丢弃秘卷**、**自动技能**、自动扳机、透视、描边、骨骼、视野、第三人称、静默自瞄、子弹追踪、弹道预判、屏蔽武器吸附、连跳、一键回收、拾取范围、跳过首领过场、伤害分析（只读） |
+| 总开关、拉枪开关（按住 **Alt** 才拉枪）、**无后坐力、无扩散**、仅可见 / 严格可见、**跳过钱龙分身**、尊重游戏吸附、联动开火、双持两枪齐射、目标阵亡改追、实时状态栏、秒伤统计（只读）、跳过更新公告、暂停恢复；自动技能下的獒乌·精英双持、陆吾护盾（总开关「自动技能」默认关）；v0.48.0 秘卷标注、怪物秘卷标注（只读），以及伤害分析下的测量自动分段、刷伤状态栏（伤害分析本身默认关） | **解除伤害上限**、**自动战斗**、**自动丢弃秘卷**、**自动技能**、自动扳机、透视、描边、骨骼、视野、第三人称、静默自瞄、子弹追踪、弹道预判、屏蔽武器吸附、连跳、一键回收、拾取范围、跳过首领过场、伤害分析（只读） |
 
 ---
 
@@ -40,6 +40,12 @@
 面板只有中文，v0.42.0 起有 **4** 个标签页：**战斗、视觉、技能、杂项**（「技能」页见 §2.4，v0.35.0–v0.41.1 只有 3 页）。v0.34.1 的细调滑块（锥角、速度、开火门限、各种 FOV、追踪参数、弱点微调、探针等）都从面板拿掉了，改由 cfg 键保存，默认值即模组自己的判断；面板也不再显示实时状态行（证据都在日志里）。括号里是 cfg 里的 `段/键`。
 
 ### 2.1 战斗
+
+**解除伤害上限**（`Combat/RemoveDamageCaps`，默认关）与自动战斗独立。按 **Home → 战斗** 勾选一次，之后进入单人关卡或自己当房主时自动生效。加入别人主持的房间时不会修改伤害。房主使用的是共享公式，队友的伤害也可能变化，建议只在队友知情的私人房间使用。
+
+- 解除武器 **9,999,999.99**、技能 **30,000,000** 的共享单次上限。原有倍率、抗性和怪物的特殊减伤仍然有效。关闭此项或总开关、死亡或离开本机关卡后，下一次逻辑更新会恢复原值。
+- 飘字、结算数字和模组状态栏的显示上界为 **999,999,999,999,999**。超出时只缩短显示，战斗结算和伤害采样仍用原始数值。伤害分析中的「封顶」按旧版常见数值估算，不能用它判断开关是否生效。
+- 在日志中查找 `DAMAGE_CAPS`。看到 `gate=solo` 或 `gate=host` 且 `logic=applied` 表示已生效。`pending` 表示等待下一次逻辑更新，`restored` 表示已还原。遇到不匹配的逻辑库或其他模组已修改上限时会跳过。
 
 **自动战斗**（`Auto/Enabled`，默认关）——只需要控制视角和移动，剩下的交给模组：
 
@@ -185,7 +191,7 @@ v0.35.0 删掉的面板页：暴力、瞄准、子弹、自动扳机、界面（
 ### 3.1 启动时应该看到
 
 ```
-LOAD          GRAssist loaded v0.49.0 (verified against game build 27492174)
+LOAD          GRAssist loaded v0.50.0 (verified against game build 27492174)
 HOOK_BUILD    ok ... build=27492174 folded=9032 (deny-list active)
 IMGUI_LOAD    dir='…\BepInEx\plugins\GRAssist' ok handle=0x…
 TICK_PATCH    patched 11/11
@@ -207,6 +213,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 
 | 标签 | 含义 |
 |---|---|
+| `DAMAGE_CAPS_PATCH` / `DAMAGE_CAPS` | 伤害显示保护绑定结果、当前房主身份及上限是否已解除或还原 |
 | `AIM_PRESS` / `AIM_RELEASE` / `AIM_TARGET` / `AIM_PULL` / `AIM_GATE` / `AIM_SKIP` | 瞄准：按下 / 松开 / 选中目标 / 拉枪（1 次/秒）/ 为什么没拉 / 为什么不写鼠标 |
 | `BOSS_CG` / `BOSS_CG_LOCAL` / `BOSS_CG_SKIP` / `BOSS_CG_AFTER` | 跳过首领过场：`BOSS_CG start behavior= action= bosshp=`；`BOSS_CG_LOCAL ended-early … trigger=phase|bosshp|timeout leftMs=`（不限流）；`BOSS_CG_SKIP ended … by=mod|vote|game afterSkipMs=|voteAtMs=`（过场结束，谁结束的）/ `not-ended` / `skip reason=unknown-behavior|no-node|node-mismatch|no-end-timer|end-timer-repeats`；`BOSS_CG_AFTER by= bosshp= canvas= inCG=`（每个过场结束后 2 s） |
 | `GLASS_SHOT` | v0.37.2 琉璃屏障「一枪」的每一步（只记录，整个会话最多 60 行）：`event=seen`（第一次看到这只屏障怪，每关最多 8 行）/ `shot`（一枪打向它）/ `confirm`（游戏显示打中了）/ `broken`（还没记到我们开枪，它身上已经是打中后的状态，同样等）/ `retry`（没确认，补枪）/ `timeout`（等了 4 s 1209 还在，照常打）/ `clear`（1209 和无敌标记都消失，免疫结束；`dt=` 就是免疫时长），`shots=` 打过几枪、`mask=前->后` 屏障状态掩码（1 = 1209，2 = 1210，4 = 33172，8 = 33173）、`hp=前->后`、`dt=` 经过的毫秒、`window=` 确认等待时长。请把这些行回报，用来确认首次受伤时状态怎么变 |
@@ -255,7 +262,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 ### 4.1 面板打不开
 
 1. **先查游戏版本。** 游戏更新后，如果模组尚未适配新的构建指纹，就会自动熔断。打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，找到本次启动的 `HOOK_BUILD`。出现 `MISMATCH` 时，面板和功能会全部停用。安装匹配当前游戏版本的模组后再试。
-2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.49.0]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
+2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.50.0]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
 3. **核对面板和按键。** 如果 `HOOK_BUILD ok`，检查 `IMGUI_LOAD … ok`、`IMGUI_ACTIVE … active=True` 和 `MENU_KEY`。把游戏窗口切回前台，按设置中的菜单键或备用键。默认是 Home 和 F7。
 
 ### 4.2 闪退
@@ -323,4 +330,4 @@ v0.35.0：`COMBAT_PERF` 的 `head`（骨骼扫描）改名为 `zones`（扫描�
 
 ## 6. 使用范围
 
-GRAssist 用于单人模式。进入多人游戏前，请关闭或停用模组。
+除单人或自己主持房间时的伤害上限功能外，其余功能仍按单人模式设计。加入他人的房间前，请关闭总开关。

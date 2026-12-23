@@ -386,6 +386,8 @@ internal static class DpsMeter
 
     private static void PublishHud(long cur, long max)
     {
+        cur = DamageCaps.Display(cur);
+        max = DamageCaps.Display(max);
         _hudText = "DPS " + Cn(cur) + " · 最高 " + Cn(max);
         _hudTextEn = "DPS " + UiLanguage.EnglishNumber(cur) + " · Peak " + UiLanguage.EnglishNumber(max);
     }

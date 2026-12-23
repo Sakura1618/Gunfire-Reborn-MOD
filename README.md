@@ -1,12 +1,14 @@
 # GRAssist
 
-GRAssist 是《枪火重生》的 Windows x64 单人辅助模组。**v0.49.0** 适配 Steam build **27492174**。
+GRAssist 是《枪火重生》的 Windows x64 辅助模组。**v0.50.0** 适配 Steam build **27492174**。
+
+**Home → 战斗 → 解除伤害上限** 默认关闭。勾选后，单人和自己主持的房间会自动解除武器及技能的共享单次上限。房主的设置可能影响全队。超大伤害只限制显示。
 
 [English guide](docs/user/usage.en.md) · **Home** → **English**
 
 ## 下载与安装
 
-**只需下载 [GRAssist-v0.49.0-win-x64.zip](https://github.com/Sakura1618/Gunfire-Reborn-MOD/releases/download/v0.49.0/GRAssist-v0.49.0-win-x64.zip)。** 一体包已包含加载器、.NET 运行时、Unity 2018.4.36 引用库、界面组件和字体。无需另装 SDK 或下载源码。保留 `BepInEx/unity-libs/2018.4.36.zip` 的压缩状态，加载器会自动读取。
+**从 [Releases](https://github.com/Sakura1618/Gunfire-Reborn-MOD/releases) 下载对应版本的 Windows 整合包 `GRAssist-v0.50.0-win-x64.zip`。** 一体包已包含加载器、.NET 运行时、Unity 2018.4.36 引用库、界面组件和字体。无需另装 SDK 或下载源码。保留 `BepInEx/unity-libs/2018.4.36.zip` 的压缩状态，加载器会自动读取。
 
 1. 退出游戏。Steam 库中右键《枪火重生》，选择「管理」→「浏览本地文件」。
 2. 把安装包内的**全部内容**解压到这个目录。`winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 应与 `Gunfire Reborn.exe` 同级。升级时先备份同名文件，再合并文件夹并覆盖同名文件。
@@ -18,7 +20,7 @@ GRAssist 是《枪火重生》的 Windows x64 单人辅助模组。**v0.49.0** �
 
 **游戏更新后，如果游戏构建指纹与旧版模组不匹配，GRAssist 会自动熔断。** GRAssist 在加载面板和安装补丁前检查 `GameAssembly.dll` 的构建指纹。指纹不匹配或无法读取时，模组会停用本次会话的面板和辅助功能，按 Home 或备用键都不会打开菜单。这样可以避免旧版补丁作用于错误的游戏地址。
 
-打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.49.0]`。
+打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.50.0]`。
 
 [菜单打不开的排查步骤](docs/user/usage.md#41-面板打不开) · [相关反馈 #2](https://github.com/Sakura1618/Gunfire-Reborn-MOD/issues/2)
 

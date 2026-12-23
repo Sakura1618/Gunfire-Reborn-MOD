@@ -353,6 +353,7 @@ public partial class Plugin : BasePlugin
     /// (FOV / outline / recoil / pickup / TPS) run from their own ticks on disable.</summary>
     internal static void RestoreAll()
     {
+        try { DamageCaps.Restore(); } catch { }
         try { Aim.Restore(); } catch { }
         try { AutoFire.ForceRelease("restore"); } catch { }
         try { Bhop.ForceRelease("restore"); } catch { }      // never leave a synthetic Space down

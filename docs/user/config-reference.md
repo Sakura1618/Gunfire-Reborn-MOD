@@ -1,7 +1,7 @@
 # GRAssist 配置键参考（自动生成）
 
 > **不要手改本文件** —— 根据 `src/GRAssist/Core/Settings.cs` 的配置声明生成。
-> 版本 v0.49.0 · 配置 schema `0.35.0` · 共 165 个键 · 文件 `BepInEx\config\gra.assist.cfg`（运行中改动 ≤1 s 内热重载）。
+> 版本 v0.50.0 · 配置 schema `0.35.0` · 共 166 个键 · 文件 `BepInEx\config\gra.assist.cfg`（运行中改动 ≤1 s 内热重载）。
 > 说明列是代码里的原始描述（英文为主，含版本来历）；面板上的中文名见 [usage.md](usage.md)。
 
 | 段 | 键 | 默认值 | 说明 |
@@ -69,6 +69,7 @@
 | Bhop | `Enabled` | `false` | 连跳. Requests one jump per confirmed landing while the game is focused and the hero can move. Default off. Logged BHOP / BHOP_JUMP / BHOP_SKIP / BHOP_ERR. |
 | Bhop | `MaxJumpsPerSec` | `6` | v0.24.0: 每秒最大跳跃次数 (1-20, clamped). Two synthetic jumps are at least 1000/this many ms apart; a jump that comes due sooner is skipped (BHOP_SKIP reason=rate, at most 1 line/s). This is the fail-safe that keeps a stuck landing detector from spamming Space. Default 6. |
 | Bhop | `Mode` | `"Always"` | v0.24.0: 连跳模式 (始终/按住/切换) - Always (default) = bhop as soon as Bhop/Enabled is on and NO bind is read at all (this is also what keeps the synthesised Space out of the bind); Hold = bhop only while Bhop/Bind is held; Toggle = each press of the bind latches/unlatches. Default Always. |
+| Combat | `RemoveDamageCaps` | `false` | Automatically remove the shared weapon and skill hit limits in solo runs and runs you host, with safe damage readouts. Default off. Requires General/Enabled. See DAMAGE_CAPS. |
 | Debug | `Aim360Probe` | `false` | v0.24.0: 全向选目标探针 (LOG ONLY, default OFF). Logs 'AIM360 select=1 cands=<n> best=<id> ang=<deg>' at most 1 line/s and at most 100 lines per session, so a live session can prove the 360 deg candidate set that Aim/SelectAll produces. Read-only. |
 | Debug | `BhopProbe` | `false` | v0.24.0: 连跳探针 (LOG ONLY, default OFF). Logs 'BHOP_PROBE grounded=.. vy=.. canControl=.. hmmjs=0/1 jump=0/1' at most 2 lines/s and at most 200 lines per session, so a live session can prove which landing route resolves (HeroCtrlMgr.HMMJS -> HeroMoveMotor.IsGrounded vs. the world-y fallback) and what the hero's vertical speed was. Read-only: the probe never sends a key. |
 | Debug | `TpsAimProbe` | `false` | v0.24.0: TPS 相机探针 (LOG ONLY, default OFF). Logs 'TPS_AIM_PROBE cur=<mode> tps=<mode> mainPos=(x,y,z) tpsPos=(x,y,z) ray=<dir>' at most 1 line/s and at most 100 lines per session, so a live session can prove which camera the projection and the shot must use in third person (the evidence behind ThirdPerson/AimInTps). Read-only. |

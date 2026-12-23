@@ -249,6 +249,7 @@ public partial class Plugin
             Phase("capture"); CaptureTick();       // v0.6.0: in-menu key capture for the aim / auto-fire binds
             Phase("config"); ConfigTick();        // T4: pick up gra.assist.cfg edits at most once per second
             Phase("imgui"); ImGuiTick();         // v0.7.0: native backend counters + queued menu edits + ESP primitives
+            Phase("damage-caps"); DamageCaps.Tick();
             // v0.34.0: the trigger's arm state is polled FIRST (once per frame - a Toggle edge must never be read twice),
             // so a trigger-only setup makes the aim engine select a target this very tick; the trigger then decides
             // on the solution the aim just published (same frame, same identity).
