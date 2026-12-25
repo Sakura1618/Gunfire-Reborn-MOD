@@ -7,12 +7,12 @@ using System.Text;
 namespace GRAssist;
 
 /// <summary>
-/// Local cl_formula globals, Steam 27492174. The logic interpreter is separate from Unity.
+/// Local cl_formula globals, Steam 27663057. The logic interpreter is separate from Unity.
 /// See docs/evidence/damage-caps-evidence.md. All RVAs here belong to m1logic4.dll.
 /// </summary>
 internal static class LogicDamageLimits
 {
-    private const string FileHash = "4149D1EA51CFD5D85D536AC2328210F75CD532C079AC3C36B51C66102891C3F4";
+    private const string FileHash = "2A575ADDA079AECEF15266F5D28AFE76BFF829370D0F8DF291A23101B94E8697";
     private const string PendingHash = "16494FE8E05B578735EE2FC42AC61A8017B8E0E8D5566F5EBAAA14BDBB5A76BF";
     private const int AddPendingRva = 0x4395B0, ThreadStateRva = 0xE484E8;
     private const int DictType = 0xD74890, ModuleType = 0xD68190, FunctionType = 0xD662A0;

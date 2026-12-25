@@ -35,7 +35,7 @@ internal static class Extra
     /// <summary>
     /// Called from the LATE hook - after the game has applied its own FOV/camera update - which is the same
     /// single-writer discipline the pull uses for the rotation. CameraManager.SetMainCameraComFOV
-    /// (dump.cs:1009715) is the game's own "apply an FOV" helper, so the value sticks where a raw
+    /// (api-27663057:300) is the game's own "apply an FOV" helper, so the value sticks where a raw
     /// camera.fieldOfView write would be overwritten every frame.
     /// We NEVER write the game's setting (SETTING_KEY_CAMERA_FOV = 301): this is a per-frame call and the
     /// game's own value is restored the moment the feature is disabled or the level changes.
@@ -113,17 +113,17 @@ internal static class Extra
 
     /// <summary>
     /// ONE toggle (<c>Aim/NoRecoil</c>) drives BOTH paths since v0.21.2:
-    /// Route A = a Harmony PREFIX on CameraCtrl.Recoil() (dump.cs:911677) that returns false while the toggle
+    /// Route A = a Harmony PREFIX on CameraCtrl.Recoil() (api-27663057:259) that returns false while the toggle
     /// is on: the original never runs, so no recoil state is produced and the revert is simply returning
     /// true again (or un-patching). Route B (best-effort, always on alongside the prefix) writes
-    /// RecoilSpeed_X/Y = 0 (dump.cs:911620) and restores the captured originals on disable/death/level change.
+    /// RecoilSpeed_X/Y = 0 (api-27663057:240) and restores the captured originals on disable/death/level change.
     /// The prefix remains the reliable path; the write only ever touches a value that DIFFERS.
     /// </summary>
     /// <summary>
     /// v0.14.0 (B): hit counters - is CameraCtrl.Recoil() on the live path?
     /// v0.14.3: CONFIRMED against the decompilation (decompiled-logic.md §3): `CameraCtrl.Recoil` is
-    /// <c>void Recoil()</c> with NO parameters, is NOT inlined (Ghidra RVA 0x1DE0DE0, unique), and has exactly
-    /// ONE caller (`CameraCtrl.Update` CALL @ RVA 0x1DE1E63). The managed signature therefore matches this
+    /// <c>void Recoil()</c> with NO parameters, is NOT inlined (Ghidra RVA 0x1E0A390, unique), and has exactly
+    /// ONE caller (`CameraCtrl.Update` CALL @ RVA 0x1E0B413). The managed signature therefore matches this
     /// no-arg prefix, and the live log proves it binds and runs (RECOIL_OFF hits rose to 73,871 in the
     /// 02:21-02:50 session). NOTE: `Update` only reaches `Recoil()` while a recoil delta is pending, so
     /// hits=0 at a start scene / with no firing is EXPECTED, not a binding failure.
@@ -159,7 +159,7 @@ internal static class Extra
         try
         {
             var t = GameApi.T("CameraCtrl");
-            // CameraCtrl.Recoil() - 0 parameters, RVA 0x1DE0DE0 (unique), 1 caller (CameraCtrl.Update).
+            // CameraCtrl.Recoil() - 0 parameters, RVA 0x1E0A390 (unique), 1 caller (CameraCtrl.Update).
             var m = HookGuard.Resolve(t, "Recoil", "");
             if (m == null || HookGuard.Reject(m, "CameraCtrl.Recoil/0", "RECOIL_OFF") != null)
                 _recoilPatched = false;
@@ -247,7 +247,7 @@ internal static class Extra
     private static bool _spreadRouteLogged;
 
     /// <summary>
-    /// Harmony POSTFIX on CArgBase.GetSpreadAccuracy / CServerArg.GetSpreadAccuracy (dump.cs:1252106 /
+    /// Harmony POSTFIX on CArgBase.GetSpreadAccuracy / CServerArg.GetSpreadAccuracy (api-27663057:3764 /
     /// 1232536) forcing the result to 0f. Both mirrored copies are patched because which one is on the live
     /// path cannot be proven from the dump; the log names the value we replaced (throttled) so a session can
     /// prove it fires. No game state is mutated.
@@ -285,8 +285,8 @@ internal static class Extra
     }
 
     // v0.32.0 (review #6): both hooks now take the original's `skill` argument (CArgBase.GetSpreadAccuracy(CSkillBase
-    // skill) dump.cs:1252106; CArgBase.VectorShiftForAttDir(CSkillBase skill, Vector3 vector, Vector3 shift)
-    // dump.cs:1252205 - Harmony binds hook parameters BY NAME) and only act on the LOCAL player's casts
+    // skill) api-27663057:3764; CArgBase.VectorShiftForAttDir(CSkillBase skill, Vector3 vector, Vector3 shift)
+    // api-27663057:3797 - Harmony binds hook parameters BY NAME) and only act on the LOCAL player's casts
     // (NoSpreadGate.IsLocal). Up to v0.31.0 they zeroed the spread of every caller of these shared CArgBase helpers.
     private static int _spreadNotLocal;
 
@@ -327,7 +327,7 @@ internal static class Extra
     // ------------------------------------------------------------------ 3b. no spread, direction shift (v0.14.0 B)
     // The live spread is NOT GetSpreadAccuracy (the v0.13.x postfix proves it: `was=0.0000 -> 0`, i.e. the
     // method already returns 0). The fired direction is finally shifted by CArgBase/CServerArg
-    // .VectorShiftForAttDir(CSkillBase skill, Vector3 vector, Vector3 shift) (dump.cs:1252205 / 1232721), so
+    // .VectorShiftForAttDir(CSkillBase skill, Vector3 vector, Vector3 shift) (api-27663057:3797 / 1232721), so
     // this prefix returns `vector` unchanged - no shift, i.e. no spread. Revert = return true again.
     private static int _spreadDirHits;
     private static float _spreadDirMax;
@@ -367,9 +367,9 @@ internal static class Extra
             try
             {
                 var t = GameApi.T("CArgBase");
-                // CArgBase.GetSpreadAccuracy(CSkillBase skill), RVA 0x12C7170 (unique).
-                // v0.18.1: CServerArg.GetSpreadAccuracy (RVA 0x12C8B50) is NOT patched any more - that address is
-                // a `return 0` stub FOLDED with 51 other methods (52 names share it, dump/script.json), so the
+                // CArgBase.GetSpreadAccuracy(CSkillBase skill), RVA 0x12EDB80 (unique).
+                // v0.18.1: CServerArg.GetSpreadAccuracy (RVA 0x12EF560) is NOT patched any more - that address is
+                // a `return 0` stub FOLDED with 52 other methods (53 names share it, script.json), so the
                 // patch detoured all of them and the first folded sibling the game called arrived with a
                 // different argument layout -> garbage object pointer -> AccessViolation (dgw2_crash.log,
                 // 2026-10-12). Nothing is lost: the stub already returns 0 (the v0.14.3 session logged
@@ -381,8 +381,8 @@ internal static class Extra
                     harmony.Patch(m, postfix: post);
                     ok++;
                 }
-                // v0.14.3: ONLY CArgBase.VectorShiftForAttDir (RVA 0x12CDDD0, unique, 141 call sites) is
-                // patched. CServerArg.VectorShiftForAttDir (RVA 0x12B2C70) is a `return Vector3.zero`
+                // v0.14.3: ONLY CArgBase.VectorShiftForAttDir (RVA 0x12F4890, unique, 150 direct references) is
+                // patched. CServerArg.VectorShiftForAttDir (RVA 0x12D95A0) is a `return Vector3.zero`
                 // stub whose address is FOLDED with 108 other methods (109 names share it,
                 // decompiled-logic.md §2.3), so a patch there would affect all 109 - the same crash class.
                 var md = HookGuard.Resolve(t, "VectorShiftForAttDir", "CSkillBase,Vector3,Vector3");
@@ -400,10 +400,10 @@ internal static class Extra
         if (!_spreadRouteLogged)
         {
             _spreadRouteLogged = true;
-            Plugin.Heartbeat("SPREAD_ZERO", "patched " + ok + "/1 CArgBase.GetSpreadAccuracy (RVA 0x12C7170) -> forced 0f; " +
-                "direction " + dirOk + "/1 CArgBase.VectorShiftForAttDir (RVA 0x12CDDD0) -> vector unchanged; " +
-                "CServerArg.GetSpreadAccuracy (RVA 0x12C8B50, 53-method folded stub) and " +
-                "CServerArg.VectorShiftForAttDir (RVA 0x12B2C70, 109-method folded stub) NOT patched (v0.18.1)");
+            Plugin.Heartbeat("SPREAD_ZERO", "patched " + ok + "/1 CArgBase.GetSpreadAccuracy (RVA 0x12EDB80) -> forced 0f; " +
+                "direction " + dirOk + "/1 CArgBase.VectorShiftForAttDir (RVA 0x12F4890) -> vector unchanged; " +
+                "CServerArg.GetSpreadAccuracy (RVA 0x12EF560, 53-method folded stub) and " +
+                "CServerArg.VectorShiftForAttDir (RVA 0x12D95A0, 109-method folded stub) NOT patched (v0.18.1)");
         }
     }
 
@@ -443,9 +443,9 @@ internal static class Extra
     private static bool _xraySkipLogged;
 
     /// <summary>
-    /// Per-enemy ShowOutLineEffect(colour) on NewPlayerObject.MatCom (an OCMat - dump.cs:949274 -> 948229;
+    /// Per-enemy ShowOutLineEffect(colour) on NewPlayerObject.MatCom (an OCMat - api-27663057:2104 -> 948229;
     /// note the method lives on OCMat, not on its MatCtrl field), reverted with RevertOutLineEffect()
-    /// (dump.cs:955816). The game may revert the material itself, so the sweep re-asserts on a throttle
+    /// (api-27663057:2576). The game may revert the material itself, so the sweep re-asserts on a throttle
     /// (~4 Hz) and only for the CURRENT set; an enemy that leaves range / leaves the view, dies, or a
     /// disabled feature or level change reverts immediately. Only enemies are touched - never another
     /// entity's material.
@@ -688,7 +688,7 @@ internal static class Extra
         bool xray = Settings.OutlineThroughWalls.Value;
         // v0.13.2: ShowOutLineEffect ALONE did not make the outline visible (the log said on=1/reassert=2/
         // missing=0 but nothing appeared). Mirror the game's own sequence: the wrapper AND the component level -
-        // MaterialCtrl.SetContourShow(true) (dump.cs:1016250) + MaterialCtrl.OutLineShow(color) (dump.cs:1016037).
+        // MaterialCtrl.SetContourShow(true) (api-27663057:1894) + MaterialCtrl.OutLineShow(color) (api-27663057:1823).
         // Both are reached by REFLECTION because MaterialCtrl is internal in the interop assembly.
         // v0.18.0: OCMat.MatCtrl (public field at 0x40) is read as a PROPERTY (GameApi.GetInst) - Il2CppInterop
         // surfaces IL2CPP fields as properties, so the old GetField("MatCtrl") legitimately returned null
@@ -699,7 +699,7 @@ internal static class Extra
             // v0.13.3: OCMat.MatCtrl read as null (OUTLINE_STATE said matCtrl=missing), so the component-level
             // sequence never ran and ShowOutLineEffect alone did nothing visible. Find the MaterialCtrl
             // COMPONENT instead, by its (internal) interop type: Transform.GetComponentsInChildren(Type)
-            // (dump.cs:374226), with the type resolved through GameApi.T (reflection over the interop assembly).
+            // (api-27663057:5258), with the type resolved through GameApi.T (reflection over the interop assembly).
             try
             {
                 var mct = GameApi.T("MaterialCtrl");
@@ -730,7 +730,7 @@ internal static class Extra
             // v0.18.0: (b) THICKNESS - "_OutlineWidth" over matList (a vertex offset along the normal in MODEL
             // units, so it scales with the mesh; the game's resting values are 0.004/0.02, so anything above
             // ~0.02 is visibly thicker) and (c) "_InfluenceByViewDis" = 0, which disables the distance fade -
-            // the game's own OutLineRevert (RVA 0xA4D050) writes exactly 0 there, i.e. 0 means "no fade".
+            // the game's own OutLineRevert (RVA 0xA7E660) writes exactly 0 there, i.e. 0 means "no fade".
             // NOTE: the ESP-drawn bone-hull fallback (docs/evidence/aim-esp-api-evidence.md 2.6) is deliberately NOT
             // implemented - it is plan B and only needed if a live test shows the width has no effect.
             CallMI(mc, "SetFloat", "_OutlineWidth", width);        // (2)
@@ -748,13 +748,13 @@ internal static class Extra
             // v0.20.1 CORRECTION - why this is the ONLY route (and v0.21.1 keeps it the only one):
             // v0.19.0/v0.20.0 additionally called MaterialCtrl.SetTransparentOutlineSpecialProperty(true) here.
             // That member is NOT part of this route. It belongs to the refcounted OCMat.SetSpecialTransparentOutline
-            // (RVA 0x80BAA0 - the kill-effect / skill route) and it is the ONLY writer of _OutLineRef,
+            // (RVA 0x80C610 - the kill-effect / skill route) and it is the ONLY writer of _OutLineRef,
             // _OutLineReadMask and _OutLineWriteMask (MaterialCtrl.SetTransparentOutlineSpecialProperty RVA
-            // 0xA51570 -> 0x80 / 0xC1 / 0x80 when true), which are the NORMAL "OutLine" pass's stencil
+            // 0xA82B80 -> 0x80 / 0xC1 / 0x80 when true), which are the NORMAL "OutLine" pass's stencil
             // parameters, plus _HideOutLineRef and _HideOutLineComp (the hidden pass's). The game's own plain
-            // see-through callers - OCSign.EnablePerspectiveEffect (RVA 0x19E1660), FakeDeadCamera.TurnToMonster
-            // (0x70B600), HeroWarSign.UITeamObject.SetOutLineEnable (0x990B20) - call ShowTransParentOutLineByDis
-            // and NOTHING else, and the matching OFF path (OCMat.HideTransParentOutLineByDis, 0x80AEC0) does not
+            // see-through callers - OCSign.EnablePerspectiveEffect (RVA 0x19E72D0), FakeDeadCamera.TurnToMonster
+            // (0x70B860), HeroWarSign.UITeamObject.SetOutLineEnable (0x9C2130) - call ShowTransParentOutLineByDis
+            // and NOTHING else, and the matching OFF path (OCMat.HideTransParentOutLineByDis, 0x80BA30) does not
             // restore those five properties either. Writing them changed how the visible contour is
             // stencil-clipped (the reported "thicker" outline) while the hidden pass's own compare no longer
             // matched what the normal pass marks (no through-wall contour). v0.21.1: the route is FIXED to this
@@ -805,7 +805,7 @@ internal static class Extra
 
     /// <summary>
     /// v0.18.0: read the ORIGINAL "_OutlineWidth" of every material of one MaterialCtrl, ONCE (called only when
-    /// the instance id is not cached). MaterialCtrl.GetMatList() (dump.cs:1016241) returns the public
+    /// the instance id is not cached). MaterialCtrl.GetMatList() (api-27663057:1891) returns the public
     /// List&lt;Material&gt; at 0x28 - the same list OutLineShow/SetFloat write - so the restore covers exactly
     /// what we changed. A material whose read fails is stored as NaN and never restored.
     /// </summary>
@@ -873,7 +873,7 @@ internal static class Extra
     /// <summary>
     /// v0.19.1: the LIVE material list of the MaterialCtrl a cached <see cref="OutlineWidths"/> entry was read
     /// from, re-read through the SAME <c>MaterialCtrl.GetMatList()</c> call <see cref="ReadWidths"/> used
-    /// (dump.cs:1016241, the public List&lt;Material&gt; at 0x28 - the list our width writes go to). Null means
+    /// (api-27663057:1891, the public List&lt;Material&gt; at 0x28 - the list our width writes go to). Null means
     /// "the owner is not usable any more" (the MaterialCtrl proxy is dead, the call threw, or the list is
     /// empty), in which case no cached Material may be invoked.
     /// </summary>
@@ -1185,7 +1185,7 @@ internal static class Extra
             p.InfluenceByViewDis = MatFloat(mat, "_InfluenceByViewDis");
             p.W0 = MatFloat(mat, "_OutlineWidth");
             // v0.14.3: an outline is only VISIBLE while the ENABLE_CONTOUR keyword is on, and MaterialCtrl
-            // .SetContourShow (RVA 0xA4F190) is what sets it - on contourMatList (0x30, the materials of
+            // .SetContourShow (RVA 0xA807A0) is what sets it - on contourMatList (0x30, the materials of
             // "Lightweight Render Pipeline/M1/CharacterOverlayContour"), NOT on matList.
             var cmat = FirstMat(GameApi.GetInst(mc, "contourMatList"));
             if (cmat != null) p.ContourKw = MatBool(cmat, "IsKeywordEnabled", "ENABLE_CONTOUR");
@@ -1210,7 +1210,7 @@ internal static class Extra
     /// <c>isSceneMat</c> (0xBC) is the whole-control no-op flag: MaterialCtrl.OutLineShow /
     /// TransparentOutLineShowByDis / ShowTransParentOutLine / HideTransParentOutLine / TransparentOutlineRevert
     /// all early-return while it is set (docs/evidence/outline-los-evidence.md 1.5), and MaterialCtrl.Awake (RVA
-    /// 0xA48A00) sets it for any material whose shader is "Lightweight Render Pipeline/M1/Scene" - so an entity
+    /// 0xA7A010) sets it for any material whose shader is "Lightweight Render Pipeline/M1/Scene" - so an entity
     /// whose body materials include one can never show the outline NOR the see-through pass, whatever the config
     /// says. <c>outLineInfluence</c> is the 0xE0 field (v0.21.1: no longer written by us - it must stay at the
     /// game's own 20.0f). <c>persp</c> is OCMat.IsPerspective
@@ -1368,7 +1368,7 @@ internal static class Extra
     }
 
     /// <summary>v0.20.1: the material's shader name - the field that identifies which of the four shaders
-    /// MaterialCtrl.Awake (RVA 0xA48A00) routes the material by, and therefore which pass set it has.</summary>
+    /// MaterialCtrl.Awake (RVA 0xA7A010) routes the material by, and therefore which pass set it has.</summary>
     private static string MatShader(object mat)
     {
         try
@@ -1425,18 +1425,18 @@ internal static class Extra
 
     /// <summary>
     /// v0.11.0 (feasibility section 4): use the GAME's own third-person switch so the game keeps owning the
-    /// camera - we never build a rig. Enter = HeroCameraManager.ChangeToTpsMode(TpsMode, 0f) (dump.cs:1187600);
-    /// leave = HeroCameraManager.ChangeToFpsMode(AnimationCurve) (dump.cs:1187597) with a REAL curve - see
+    /// camera - we never build a rig. Enter = HeroCameraManager.ChangeToTpsMode(TpsMode, 0f) (api-27663057:1376);
+    /// leave = HeroCameraManager.ChangeToFpsMode(AnimationCurve) (api-27663057:1375) with a REAL curve - see
     /// TpsOffAttempt for the v0.20.0 exit rules (a null curve throws; the direct
     /// `CameraManager.CurCameraMode = FPS` write of v0.12.3 is gone because it wedged the game's own restore).
     /// Reverted on disable, level change and death, so the game can never be left stuck in TPS.
     ///
     /// Camera arbitration: TpsActive is true whenever the GAME is in third person (CameraManager.CurCameraMode
-    /// == CameraMode.TPS, dump.cs:1009690) or we entered it. PullEngine checks it and writes NOTHING - the view
+    /// == CameraMode.TPS, api-27663057:291) or we entered it. PullEngine checks it and writes NOTHING - the view
     /// in TPS belongs to CameraBoom/Cinemachine, so our rotation write would either be ignored or fight the
     /// boom. The follow option would need the WEAPON's fire origin (muzzle / OCPreBullet) to avoid the
     /// third-person parallax error; the muzzle is only reachable through
-    /// CArgBase.CrtArgMuzzleTransform(skill, "muzzle") (dump.cs:1250602) with a CSkillBase we cannot obtain
+    /// CArgBase.CrtArgMuzzleTransform(skill, "muzzle") (api-27663057:4156) with a CSkillBase we cannot obtain
     /// from here, so the option logs AIM_TPS unsupported reason=no-origin and still writes nothing rather than
     /// producing wrong pulls.
     /// </summary>
@@ -1455,7 +1455,7 @@ internal static class Extra
     // v0.20.0: the exit is verified and self-correcting, so it needs read-back handles and a second route.
     // Resolved once in ResolveTpsApi:
     //   HeroCameraManager.TarCamMode (public static field, CameraMode) - the game's TARGET camera mode.
-    //     NormalCS.Enter() (RVA 0xD00400) re-applies TPS whenever TarCamMode == TPS, so an exit that leaves it
+    //     NormalCS.Enter() (RVA 0xD33910) re-applies TPS whenever TarCamMode == TPS, so an exit that leaves it
     //     set is not an exit, and a read-back that ignores it can claim success while the camera stays third
     //     person. This field is the game-side truth for "is third person still wanted".
     //   HeroCameraManager.CSObject (public static field, CameraStateBase) - the live camera state object
@@ -1467,14 +1467,14 @@ internal static class Extra
 
     /// <summary>
     /// v0.20.0: the `changeTime` argument the game's own exit expects. HeroCameraManager.ChangeToFpsMode(
-    /// AnimationCurve) (RVA 0xCE7990) DEREFERENCES the curve - a null one throws NullReferenceException at
+    /// AnimationCurve) (RVA 0xD1AE60) DEREFERENCES the curve - a null one throws NullReferenceException at
     /// [0x00000], which is what made v0.11.0-v0.19.x fall through to the harmful direct write - and turns it
-    /// into the float NormalCS.ChangeToFpsMode(float) (RVA 0xCFFC50) takes: it reads keys[0] and passes one of
+    /// into the float NormalCS.ChangeToFpsMode(float) (RVA 0xD33160) takes: it reads keys[0] and passes one of
     /// its floats. A change time <= 0 selects the INSTANT branch (isChanging = false, SetFpsState(),
     /// curCamMode/tarCamMode = 0), so every field of this curve is 0: whichever keyframe field the game reads,
     /// the change time is 0 and the exit cannot be starved by the re-assert loop. (Its only two callers in the
-    /// game - BoltBehavior.CBehaviorAction.CameraModeChanged RVA 0xB03760 and SkillBolt.CActionBase.
-    /// ChangeCameraMode RVA 0x7E31E0 - both pass a real AnimationCurve, never null.)
+    /// game - BoltBehavior.CBehaviorAction.CameraModeChanged RVA 0x8C6C30 and SkillBolt.CActionBase.
+    /// ChangeCameraMode RVA 0x7A0C70 - both pass a real AnimationCurve, never null.)
     /// </summary>
     private static AnimationCurve TpsExitCurve()
     {
@@ -1572,11 +1572,11 @@ internal static class Extra
             {
                 // v0.20.0: the mode dropdown must ALWAYS have an effect (the user's 关不掉 report included
                 // "switching the dropdown does nothing"). Re-calling the enter with the new mode is a no-op:
-                // NormalCS.ChangeToTpsMode(tpsMode, 0f) (RVA 0xCFFF40) sets CameraManager.CurTpsMode and then
-                // SetTpsState() (RVA 0xD00B60), which early-returns while CameraManager.CurCameraMode is already
-                // TPS. The switch therefore has to be exit+enter: the exit runs SetFpsState() (RVA 0xD007D0),
+                // NormalCS.ChangeToTpsMode(tpsMode, 0f) (RVA 0xD33450) sets CameraManager.CurTpsMode and then
+                // SetTpsState() (RVA 0xD34070), which early-returns while CameraManager.CurCameraMode is already
+                // TPS. The switch therefore has to be exit+enter: the exit runs SetFpsState() (RVA 0xD33CE0),
                 // which DEACTIVATES the boom GameObject, and the enter's SetTpsState() re-activates it ->
-                // CameraBoom.OnEnable -> UpdateConfig (RVA 0x1DDC2C0), which picks the config whose
+                // CameraBoom.OnEnable -> UpdateConfig (RVA 0x1E05870), which picks the config whose
                 // CameraBoomConfig.TpsMode == CameraManager.CurTpsMode. Exit first, then enter with the new mode.
                 if (_tpsEntered && Settings.TpsMode.Value != _tpsAppliedMode)
                 {
@@ -1597,9 +1597,9 @@ internal static class Extra
 
     /// <summary>
     /// v0.20.0: enter third person (also used to re-enter after a mode switch, hence not inline in TickTps).
-    /// HeroCameraManager.ChangeToTpsMode(TpsMode, 0f) (RVA 0xCE7C20) writes HeroCameraManager.TarCamMode = TPS
+    /// HeroCameraManager.ChangeToTpsMode(TpsMode, 0f) (RVA 0xD1B0F0) writes HeroCameraManager.TarCamMode = TPS
     /// and then NormalCS.ChangeToTpsMode(mode, 0) - which is where CameraManager.CurTpsMode is set (RVA
-    /// 0x1277140) before the state is built, so the mode is applied by the game, not by us.
+    /// 0x129FEF0) before the state is built, so the mode is applied by the game, not by us.
     /// </summary>
     private static void EnterTps(string mode)
     {
@@ -1650,14 +1650,14 @@ internal static class Extra
 
     /// <summary>
     /// v0.20.0: the level is gone, so the camera rig we entered third person in is being torn down with it - and
-    /// no game camera method may be invoked while no level is loaded: SetFpsState() (RVA 0xD007D0) calls into the
+    /// no game camera method may be invoked while no level is loaded: SetFpsState() (RVA 0xD33CE0) calls into the
     /// scene's GameObjects/Behaviours (SetActive, Behaviour.enabled, SetParent, ScriptEventManager), and a
     /// native call on a destroyed Unity object is an UNCATCHABLE process failure, not a managed exception (the
     /// crash-audit's class #1, see DropOutlineCaches). This is what the game itself does on a level transition:
-    /// HeroCameraManager.ClearHero (RVA 0xCE8280, from HeroCtrlMgr.ClearHero) resets the FIELDS - TarCamMode = 0,
+    /// HeroCameraManager.ClearHero (RVA 0xD1B750, from HeroCtrlMgr.ClearHero) resets the FIELDS - TarCamMode = 0,
     /// CameraManager._curCamMode = 0, CSObject.Clear() - and never calls ChangeToFpsMode. Clearing TarCamMode is
     /// the part that matters here: it is what keeps the NEXT level in first person, because NormalCS.Enter
-    /// (RVA 0xD00400) re-enters third person only while TarCamMode is TPS.
+    /// (RVA 0xD33910) re-enters third person only while TarCamMode is TPS.
     /// </summary>
     private static void TpsOffNoLevel(string reason)
     {
@@ -1680,12 +1680,12 @@ internal static class Extra
     /// v0.20.0: leave third person FOR REAL, with verification, re-asserting while the game still reports TPS.
     /// The game's own route is FIRST and the state is read back after every attempt (the read-back is the
     /// acceptance evidence: `ok=`/`state=`). Two routes, in this documented order:
-    ///   1. HeroCameraManager.ChangeToFpsMode(TpsExitCurve()) - the game's own exit (RVA 0xCE7990; its only two
-    ///      callers, RVA 0xB03760 and RVA 0x7E31E0, both pass a real AnimationCurve). It writes
-    ///      HeroCameraManager.TarCamMode = FPS and then NormalCS.ChangeToFpsMode(0) (RVA 0xCFFC50) ->
-    ///      SetFpsState() (RVA 0xD007D0), which re-enables the main + weapon camera, disables the boom
+    ///   1. HeroCameraManager.ChangeToFpsMode(TpsExitCurve()) - the game's own exit (RVA 0xD1AE60; its only two
+    ///      callers, RVA 0x8C6C30 and RVA 0x7A0C70, both pass a real AnimationCurve). It writes
+    ///      HeroCameraManager.TarCamMode = FPS and then NormalCS.ChangeToFpsMode(0) (RVA 0xD33160) ->
+    ///      SetFpsState() (RVA 0xD33CE0), which re-enables the main + weapon camera, disables the boom
     ///      GameObject, re-parents the hero camera effect root and sets CameraManager.CurCameraMode = FPS.
-    ///      A NULL curve throws NullReferenceException inside the method (RVA 0xCE7990: `if (param_1 == 0)
+    ///      A NULL curve throws NullReferenceException inside the method (RVA 0xD1AE60: `if (param_1 == 0)
     ///      throw`) - the v0.11.0-v0.19.x bug.
     ///   2. NormalCS.ChangeToFpsMode(0f) on HeroCameraManager.CSObject + HeroCameraManager.TarCamMode = FPS -
     ///      the same body reached without the AnimationCurve argument (covers a throw on route 1 and a state
@@ -1895,7 +1895,7 @@ internal static class Extra
         try { return CameraManager.CurTpsMode.ToString(); } catch { return "?"; }
     }
 
-    /// <summary>The TpsMode enum from the dump (dump.cs:939013): FREE = 0, FIXED = 1, LION_FREE = 2, WIN_GOD = 3.</summary>
+    /// <summary>The TpsMode enum from the dump (api-27663057:4981): FREE = 0, FIXED = 1, LION_FREE = 2, WIN_GOD = 3.</summary>
     private static TpsMode ParseTpsMode(string s)
     {
         switch ((s ?? "FREE").Trim().ToUpperInvariant())
@@ -1911,33 +1911,33 @@ internal static class Extra
     // The TPS hook above is inert in first person: `ThirdPersonCamera.Apply` is not called at all there, which is
     // why the v0.25.0 session logged `ADS_SNAP_PATCH bound ...` and then not a single `ADS_SNAP suppressed`.
     // The FPS "right button pulls the view" chain, all from dump.cs:
-    //   CameraCtrl.Update (RVA 0x1DE1DB0, dump.cs:911674) derives `m_AutoAimat` (dump.cs:911585) from the four
+    //   CameraCtrl.Update (RVA 0x1E0B360, api-27663057:258) derives `m_AutoAimat` (api-27663057:219) from the four
     //     CameraData floats and pushes it out with ScriptEventManager.ExecEvent<bool>; it writes NO rotation.
-    //     -> the receiver is AutoAimat.SetAutoAimatFlag (RVA 0x9C7B40, dump.cs:937746) => AutoAimat.AutoAimatFlag
-    //        (dump.cs:937740); AutoAimat.HasTargetFlag (RVA 0x9C76E0, dump.cs:937749) => AutoAimat.HasTarget
-    //        (dump.cs:937741). So `m_AutoAimat` is a PUBLISHED MIRROR, not the switch.
-    //   AutoAimat.AimAtTarget(float speed = 3) (RVA 0x9C7550, dump.cs:937752) is the per-frame driver; its body
+    //     -> the receiver is AutoAimat.SetAutoAimatFlag (RVA 0x9F9150, api-27663057:119) => AutoAimat.AutoAimatFlag
+    //        (api-27663057:117); AutoAimat.HasTargetFlag (RVA 0x9F8CF0, api-27663057:120) => AutoAimat.HasTarget
+    //        (api-27663057:118). So `m_AutoAimat` is a PUBLISHED MIRROR, not the switch.
+    //   AutoAimat.AimAtTarget(float speed = 3) (RVA 0x9F8B60, api-27663057:121) is the per-frame driver; its body
     //     could not be read cleanly in this build (the decompiler loses the argument slots and renders the
     //     il2cpp class-init prologue plus a throw path) -> the exact gating it does is [OPEN], but it does not
     //     matter for us: the only rotation in the chain is written one level below.
-    //   AutoAimat.Rotation(Transform collider, float speed) (RVA 0x9C7770, dump.cs:937758) is that writer, and
+    //   AutoAimat.Rotation(Transform collider, float speed) (RVA 0x9F8D80, api-27663057:123) is that writer, and
     //     it writes exactly two rotations with Quaternion.Slerp(..., Time.deltaTime * speed):
-    //         Transform.set_rotation(hero aim anchor)   // AimAssistCtrl.HeroObj (dump.cs:937573) + 0x88
-    //         Transform.set_rotation(CameraManager.MainCamera)   // dump.cs:1009680 - THE VIEW
-    //     `speed` is the per-weapon 吸附力度 (the three tiers); `AimAssistCtrl.rotateSpeed` (dump.cs:937565) is
+    //         Transform.set_rotation(hero aim anchor)   // AimAssistCtrl.HeroObj (api-27663057:65) + 0x88
+    //         Transform.set_rotation(CameraManager.MainCamera)   // api-27663057:281 - THE VIEW
+    //     `speed` is the per-weapon 吸附力度 (the three tiers); `AimAssistCtrl.rotateSpeed` (api-27663057:57) is
     //     the same knob for the other-player path.
-    //   Not this path: AimAssistCtrl.RotateSightToTarget(int playerID) (RVA 0xD775A0, dump.cs:937652) rotates
+    //   Not this path: AimAssistCtrl.RotateSightToTarget(int playerID) (RVA 0xDAAA60, api-27663057:98) rotates
     //     ANOTHER player's sight toward AimAssistCtrl.AimTargetRoot (the "being aimed at" indicator) and is gated
-    //     by AimAssistCtrl.aimAssist / pcsetaimAssist (dump.cs:937570/937569) - deliberately NOT patched.
-    //   OCMonster / TATWeaknessMonsterCom.SetAutoAimatActive(bool) (dump.cs:953035 / 946908) are the TARGET side
+    //     by AimAssistCtrl.aimAssist / pcsetaimAssist (api-27663057:62/61) - deliberately NOT patched.
+    //   OCMonster / TATWeaknessMonsterCom.SetAutoAimatActive(bool) (api-27663057:2617 / 946908) are the TARGET side
     //     (the monster shows it is being aimed at), not the local view.
     // So the FPS suppression is one prefix on Rotation: while Aim/NoAdsSnap is on and Fire2 is held the call is
     // skipped, which removes the pull and nothing else - no flag, no weapon state, no camera mode, no return value
     // (Rotation is void). Nothing is written, so there is no state to restore and no second camera writer; the
     // TPS side keeps its save/restore pair because there we DO mutate fields.
     // ------------------------------------------------------------------ 6. weapon right-button (ADS) snap (v0.25.0)
-    // EVIDENCE — docs/evidence/decompiled-logic.md §4 (`ThirdPersonCamera.Apply`, RVA 0x106B610, ICF-unique, 3 direct
-    // callers: Awake @ 0x106C013, Cut @ 0x106C127, LateUpdate @ 0x106C33E):
+    // EVIDENCE — docs/evidence/decompiled-logic.md §4 (`ThirdPersonCamera.Apply`, RVA 0x10B9E10, ICF-unique, 3 direct
+    // callers: Awake @ 0x10BA813, Cut @ 0x10BA927, LateUpdate @ 0x10BAB3E):
     //     if (Input.GetButton("Fire2")) {                       // right mouse / ADS held
     //         this->snap = true;
     //   SNAP:
@@ -1945,11 +1945,11 @@ internal static class Extra
     //         smoothLag = this->snapSmoothLag;  maxSpeed = this->snapMaxSpeed;
     //     } else { ... angularSmoothLag / angularMaxSpeed ... }
     //     float newAngle = Mathf.SmoothDampAngle(currentAngle, targetAngle, &angleVelocity, smoothLag, maxSpeed);
-    // Field names + offsets, straight from build/dump/dump.cs (class ThirdPersonCamera @ dump.cs:903190):
-    //     snap           bool  @ dump.cs:903208 (0x6C, private)
-    //     snapSmoothLag  float @ dump.cs:903200 (0x3C, public)
-    //     snapMaxSpeed   float @ dump.cs:903201 (0x40, public)
-    //     angleVelocity  float @ dump.cs:903207 (0x68, private) — deliberately NOT written (see below)
+    // Field names + offsets, straight from build/dump/dump.cs (class ThirdPersonCamera @ api-27663057:4950):
+    //     snap           bool  @ api-27663057:4966 (0x6C, private)
+    //     snapSmoothLag  float @ api-27663057:4958 (0x3C, public)
+    //     snapMaxSpeed   float @ api-27663057:4959 (0x40, public)
+    //     angleVelocity  float @ api-27663057:4965 (0x68, private) — deliberately NOT written (see below)
     //
     // WHY zeroing the two floats freezes the yaw without skipping anything: Unity clamps the angular change to
     // `maxSpeed * smoothTime`, so maxSpeed == 0 makes the clamped target equal to the CURRENT angle, and
@@ -1967,7 +1967,7 @@ internal static class Extra
     // A save whose postfix never ran is put back by AdsSnapRecover() from the tick, so the game's own values can
     // never stay zeroed. With Aim/NoAdsSnap off the prefix returns before reading or writing ANYTHING.
     //
-    // Never patched here: the folded stubs 0x12B2C70 / 0x717130 (HookGuard deny-list), and no return value is
+    // Never patched here: the folded stubs 0x12D95A0 / 0x717390 (HookGuard deny-list), and no return value is
     // touched — `Apply` is `void` and stays `void`.
     private const string AdsSnapOwnerTps = "gra.assist.adssnap";
     private const string AdsSnapOwnerFps = "gra.assist.adssnap.fps";
@@ -2000,9 +2000,9 @@ internal static class Extra
 
     /// <summary>
     /// v0.25.0/v0.28.0 — install BOTH camera-mode paths, one line of evidence for the pair.
-    ///   tps = prefix+postfix on <c>ThirdPersonCamera.Apply(Transform, Vector3)</c> (RVA 0x106B610): zero the snap
+    ///   tps = prefix+postfix on <c>ThirdPersonCamera.Apply(Transform, Vector3)</c> (RVA 0x10B9E10): zero the snap
     ///         fields for the duration of the call and put them back.
-    ///   fps = prefix on <c>AutoAimat.Rotation(Transform, float)</c> (RVA 0x9C7770): the call is skipped while the
+    ///   fps = prefix on <c>AutoAimat.Rotation(Transform, float)</c> (RVA 0x9F8D80): the call is skipped while the
     ///         toggle is on and the right button is held (see the FPS block below for the evidence).
     /// Idempotent. Called from <see cref="Tick"/> on the first tick (after <c>Plugin.GameReady()</c>, the same
     /// deferral the FIRE_PROBE detours use) and safe to call from Load as well: the second call is a no-op.
@@ -2022,13 +2022,13 @@ internal static class Extra
     // (`ADS_SNAP_PATCH bound …` then 0 `ADS_SNAP suppressed`): 追猎's three tiers are the TRACE-GUN ABSORB
     // (TraceGunMono / TRACE_MODE / AbsordComManager), which turns the view in exactly two places, both
     // Slerp + set_rotation on HeroCtrlMgr.Controller (pitch) and its parent (yaw):
-    //   AbsordComBase.RotateToTargetDir(Vector3 targetDir, float t)   RVA 0xD6B8D0 - Normal (t = speed*0.001) and
+    //   AbsordComBase.RotateToTargetDir(Vector3 targetDir, float t)   RVA 0xD9ED90 - Normal (t = speed*0.001) and
     //                                                                   Force (t = 1.0, a one-frame snap) states
-    //   AbsordComManager.FastAbsordUpdate()                            RVA 0xD6D040 - only while IsFastAbsord, which
-    //     AbsordComManager.SetFastAbsord(NewPlayerObject, float)       RVA 0xD6E690 sets (and nothing else does)
+    //   AbsordComManager.FastAbsordUpdate()                            RVA 0xDA0500 - only while IsFastAbsord, which
+    //     AbsordComManager.SetFastAbsord(NewPlayerObject, float)       RVA 0xDA1B50 sets (and nothing else does)
     // and it slows the mouse while the crosshair crosses the target:
-    //   AbsordComBase.OpenDamp(float mult)                             RVA 0xD6B830 - writes
-    //     ETCTransformCtrl.ControllerPitchETCCtrl.m_offsetRotateMult (0x88); CheckRotateUpdate (0xF2B0B0) applies
+    //   AbsordComBase.OpenDamp(float mult)                             RVA 0xD9ECF0 - writes
+    //     ETCTransformCtrl.ControllerPitchETCCtrl.m_offsetRotateMult (0x88); CheckRotateUpdate (0xF5F080) applies
     //     rotate *= (1 - mult) when mult >= 1e-6, i.e. 0 is neutral.
     // So while Aim/NoAdsSnap (or 自动战斗) is on: RotateToTargetDir and SetFastAbsord are skipped and OpenDamp's `mult`
     // is rewritten to 0 (the call still runs, so a slowdown set before the switch was turned on is cleared too).
@@ -2150,7 +2150,7 @@ internal static class Extra
         {
             var t = GameApi.T("AutoAimat");
             if (t == null) { _adsFpsWhy = "no-type"; return; }
-            // Exact parameter types: Transform collider, float speed (dump.cs:937758).
+            // Exact parameter types: Transform collider, float speed (api-27663057:123).
             var m = HookGuard.Resolve(t, "Rotation", "Transform,Single");
             if (m == null) { _adsFpsWhy = "no-method Rotation(Transform,Single)"; return; }
             string rejected = HookGuard.Reject(m, "AutoAimat.Rotation/2", "ADS_SNAP_PATCH");
@@ -2183,29 +2183,29 @@ internal static class Extra
             return;
         }
         Plugin.Heartbeat("ADS_SNAP_PATCH", "bound tps=" + tps + " fps=" + fps +
-            " | tps=ThirdPersonCamera.Apply/2 zeroes snap/snapSmoothLag/snapMaxSpeed (dump.cs:903208/903200/903201) " +
+            " | tps=ThirdPersonCamera.Apply/2 zeroes snap/snapSmoothLag/snapMaxSpeed (api-27663057:4966/4958/4959) " +
             "while Fire2 is held and restores them in the postfix; " +
-            "fps=AutoAimat.Rotation/2 (dump.cs:937758) is skipped while Fire2 is held; toggle=Aim/NoAdsSnap");
+            "fps=AutoAimat.Rotation/2 (api-27663057:123) is skipped while Fire2 is held; toggle=Aim/NoAdsSnap");
     }
 
     /// <summary>
-    /// v0.28.0 — the FPS path. <c>AutoAimat.Rotation(Transform collider, float speed)</c> (RVA 0x9C7770,
-    /// dump.cs:937758) is the ONLY method in the aim-assist chain that writes a rotation, and it writes two of
-    /// them: the hero's aim anchor (via <c>AimAssistCtrl.HeroObj</c> +0x88, dump.cs:937573) and
-    /// <c>CameraManager.MainCamera</c> (dump.cs:1009680) — i.e. exactly the view. Skipping the call therefore
+    /// v0.28.0 — the FPS path. <c>AutoAimat.Rotation(Transform collider, float speed)</c> (RVA 0x9F8D80,
+    /// api-27663057:123) is the ONLY method in the aim-assist chain that writes a rotation, and it writes two of
+    /// them: the hero's aim anchor (via <c>AimAssistCtrl.HeroObj</c> +0x88, api-27663057:65) and
+    /// <c>CameraManager.MainCamera</c> (api-27663057:281) — i.e. exactly the view. Skipping the call therefore
     /// drops nothing but the pull: it touches no flag, no weapon state and no camera mode, and the shot keeps
     /// following the view the player is holding. Nothing is written, so there is nothing to restore.
     ///
     /// Why not the "zero m_AutoAimat / aimAssist and restore" variant the contract suggests: neither field is
     /// read by the rotation itself.
-    ///   * <c>CameraCtrl.m_AutoAimat</c> (dump.cs:911585) is a PUBLISHED MIRROR: <c>CameraCtrl.Update</c>
-    ///     (RVA 0x1DE1DB0, dump.cs:911674) derives it from the four <c>CameraData</c> floats and pushes it out
+    ///   * <c>CameraCtrl.m_AutoAimat</c> (api-27663057:219) is a PUBLISHED MIRROR: <c>CameraCtrl.Update</c>
+    ///     (RVA 0x1E0B360, api-27663057:258) derives it from the four <c>CameraData</c> floats and pushes it out
     ///     through <c>ScriptEventManager.ExecEvent&lt;bool&gt;</c>; the receiver is
-    ///     <c>AutoAimat.SetAutoAimatFlag</c> (RVA 0x9C7B40, dump.cs:937746), which stores it in
-    ///     <c>AutoAimat.AutoAimatFlag</c> (dump.cs:937740). Writing the CameraCtrl field would be overwritten by
+    ///     <c>AutoAimat.SetAutoAimatFlag</c> (RVA 0x9F9150, api-27663057:119), which stores it in
+    ///     <c>AutoAimat.AutoAimatFlag</c> (api-27663057:117). Writing the CameraCtrl field would be overwritten by
     ///     the next Update and would not stop a single rotation.
-    ///   * <c>AimAssistCtrl.aimAssist</c> / <c>pcsetaimAssist</c> (dump.cs:937570/937569) gate
-    ///     <c>AimAssistCtrl.RotateSightToTarget(int playerID)</c> (RVA 0xD775A0, dump.cs:937652) — that one
+    ///   * <c>AimAssistCtrl.aimAssist</c> / <c>pcsetaimAssist</c> (api-27663057:62/61) gate
+    ///     <c>AimAssistCtrl.RotateSightToTarget(int playerID)</c> (RVA 0xDAAA60, api-27663057:98) — that one
     ///     rotates ANOTHER player's sight toward <c>AimAssistCtrl.AimTargetRoot</c> (the "being aimed at"
     ///     indicator), not the local view, so it is deliberately left alone.
     /// </summary>
@@ -2327,7 +2327,7 @@ internal static class Extra
         try
         {
             // v0.33.0 (perf): typed fields (ThirdPersonCamera snapSmoothLag 0x3C / snapMaxSpeed 0x40 / snap 0x6C,
-            // dump-27492174:903190) - this runs every LateUpdate while Fire2 is held (it was 3 reflection reads +
+            // api-27663057:4950) - this runs every LateUpdate while Fire2 is held (it was 3 reflection reads +
             // up to 3 reflection writes per frame).
             if (inst is not global::ThirdPersonCamera tpc) return;
             save.Snap = tpc.snap;

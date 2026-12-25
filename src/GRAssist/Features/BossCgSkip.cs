@@ -14,7 +14,7 @@ namespace GRAssist;
 /// followed had no HP bar.
 ///
 /// v0.36.3 never votes. The boss CGs of behaviors 21/25/27/59/64/72/80/83/99/100 end through a one-shot
-/// <c>BehaviorTimerCartoon</c> (<c>CartoonAction{behavior}00</c>, Trigger shared at <c>0x2E9F9D0</c>):
+/// <c>BehaviorTimerCartoon</c> (<c>CartoonAction{behavior}00</c>, Trigger shared at <c>0x2EB0780</c>):
 /// <c>DestoryCGCamera</c> → <c>EnableTouchEvent</c> → <c>ShowUI</c> → <c>DelBehaviorNode</c>. Setting that timer's
 /// <c>m_nextCallTime</c> to 0 makes the game's own <c>BehaviorTimerCartoon.Update</c> run that natural end on its next
 /// pass, on this client only. One field write; no direct game call; no restore needed (the CG ends the way it always
@@ -39,8 +39,8 @@ internal static class BossCgSkip
     private const float EndWatchSeconds = 10f;    // after the timer write: "not-ended" if the CG is still up this long
     private const float AfterDelay = 2f;          // one HUD / HP-panel line this long after a CG end
 
-    // CartoonAction{id}00.Trigger of these behaviors is the CG's natural end: the ten that share 0x2E9F9D0 (local-skip
-    // evidence §2) and 98, whose own Trigger (0x2E9FA30) is the skip key's DelBehaviorNode (v0.36.5 evidence B3).
+    // CartoonAction{id}00.Trigger of these behaviors is the CG's natural end: the ten that share 0x2EB0780 (local-skip
+    // evidence §2) and 98, whose own Trigger (0x2EB07C0) is the skip key's DelBehaviorNode (v0.36.5 evidence B3).
     private static readonly int[] EndTimerBehaviors = { 21, 25, 27, 59, 64, 72, 80, 83, 98, 99, 100 };
 
     private static float _nextPoll;

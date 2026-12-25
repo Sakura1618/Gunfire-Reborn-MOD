@@ -54,14 +54,14 @@ internal sealed class EspFeature
     // Every ground drop used to draw the FAMILY label (EspTables.DefaultLabel(Drop) = 掉落), because the
     // entity's own SID is the drop shape/type id, so ItemData.GetWeaponData/GetItemData missed and every pile
     // fell through to the family text. The real item SID comes from the drop component / the carried item:
-    //   OCDropBase.DropFirstItemSID   property, getter RVA 0xF9C7D0        - dump.cs:1177428 / 1161155
-    //   OCDropBase.WeaponInfo         public ItemObject field             - dump.cs:1177382
-    //   ItemObject.SID / .ItemID      public fields                       - dump.cs:949195 / 941892
-    //   NewPlayerObject.CurItemID     public field                        - dump.cs:949233
-    //   ItemManager.GetItemByID(int)  static                              - dump.cs:1236816
+    //   OCDropBase.DropFirstItemSID   property, getter RVA 0xFEB0D0        - api-27663057:2442 / 1161155
+    //   OCDropBase.WeaponInfo         public ItemObject field             - api-27663057:2398
+    //   ItemObject.SID / .ItemID      public fields                       - api-27663057:1673 / 941892
+    //   NewPlayerObject.CurItemID     public field                        - api-27663057:2063
+    //   ItemManager.GetItemByID(int)  static                              - api-27663057:1644
     // then DataHelper.ItemData.instance.GetWeaponData/GetItemData/GetRareItemData/GetKeyItemDataByShape
-    // (dump.cs:1502532 / 1475010 / 1475046 / 1475043) -> itemdataclass.Name (dump.cs:1506540), with
-    // DataHelper.RelicData.instance.GetRelicData(sid).Name (dump.cs:1503699 / relicdataclass.Name 1478889)
+    // (api-27663057:919 / 1475010 / 1475046 / 1475043) -> itemdataclass.Name (api-27663057:954), with
+    // DataHelper.RelicData.instance.GetRelicData(sid).Name (api-27663057:933 / relicdataclass.Name 1478889)
     // as the last try. Two caches keep reflection off the frame path: per ObjectID (the item never changes
     // under one drop) and per item SID (one dataclass lookup per distinct item for the whole session).
     private sealed class DropIdent
@@ -1014,7 +1014,7 @@ internal sealed class EspFeature
         try { ft = (int)o.FightType; shape = o.Shape; id = o.ObjectID; } catch { }
         var cat = ClassifyEntity(ft, shape);
         // v0.30.0: a BOX NPC is a chest, whatever its FightType says. The Peculiar Chest reports the
-        // NWARRIOR_NPC_REFRESH family (dump.cs:919354, 33554448), which Classify() maps to Npc and
+        // NWARRIOR_NPC_REFRESH family (api-27663057:3660, 33554448), which Classify() maps to Npc and
         // EspTables.NpcName() labels 刷新NPC (EspTables.cs:408) - so it showed up as a refresh NPC. The
         // verdict is cached per entity (one TryCast chain per ObjectID, never per frame).
         if (cat == EspCategory.Npc && id != 0 && IsChestCom(o, id))
@@ -1205,7 +1205,7 @@ internal sealed class EspFeature
     private struct ChestState
     {
         public bool Npc;
-        public int InteractStatus;   // OCNpcBase 0x50: 2 == INTERACT_STATUS_DONE (dump.cs:919414)
+        public int InteractStatus;   // OCNpcBase 0x50: 2 == INTERACT_STATUS_DONE (api-27663057:3687)
         public int InteractType;     // OCNpcBase 0x4C
         public int IsAniOpen;        // OCNpcBase 0x80
         public int PropInteract;     // PlayerProp.InteractStatus (prop 44)
@@ -1298,7 +1298,7 @@ internal sealed class EspFeature
 
     /// <summary>
     /// v0.23.0: skip an NPC that already reported its interaction as DONE (true = do not draw). Trigger:
-    /// <c>OCNpcBase.InteractStatus == 2</c> (dump.cs:919414 - SetInteractionState splits the packed server
+    /// <c>OCNpcBase.InteractStatus == 2</c> (api-27663057:3687 - SetInteractionState splits the packed server
     /// value into InteractType/InteractStatus, and OCNpcBase..ctor starts every NPC at PEND=1, so 2 is a real
     /// "finished" state). Sticky per ObjectID for the rest of the level, cleared on a Plugin.LevelEpoch change,
     /// bounded at <see cref="NpcDoneMax"/>. FAIL-OPEN: any read failure keeps drawing. Only EspCategory.Npc is
@@ -1502,7 +1502,7 @@ internal sealed class EspFeature
         // v0.22.0: the pure NPC-name table runs BEFORE the ItemData/RelicData lookups - an NPC SID must never
         // be resolved as a weapon or a relic. Empty = not an NPC -> the existing data-table path below.
         // v0.30.0: a CHEST never takes an NPC name. The Peculiar Chest reports the NWARRIOR_NPC_REFRESH family
-        // (dump.cs:919354) and would otherwise be labelled 刷新NPC (EspTables.cs:408) - a chest that DOES carry
+        // (api-27663057:3660) and would otherwise be labelled 刷新NPC (EspTables.cs:408) - a chest that DOES carry
         // an NPC-name row is exactly that misclassified special chest, so it gets 特殊宝箱. A real refresh NPC
         // has no box component, keeps EspCategory.Npc and keeps its 刷新NPC name.
         string name = english ? EspTables.NpcNameEn(ft, shape) : EspTables.NpcName(ft, shape);
@@ -1619,17 +1619,17 @@ internal sealed class EspFeature
     /// NOT reachable through GameApi (<c>ESP_NAME_API unavailable</c>, 13 <c>ESP_NAME_MISS</c>), so the chain no
     /// longer starts there: it walks the ENTITY first, then asks the dataclass table.
     /// Levels, each in its OWN try/catch, first success wins (no level can abort another):
-    ///   L1 curitem    <c>NewPlayerObject.CurItemID</c> (dump.cs:949233) -> <c>ItemManager.GetItemByID</c>
+    ///   L1 curitem    <c>NewPlayerObject.CurItemID</c> (api-27663057:2063) -> <c>ItemManager.GetItemByID</c>
     ///                 (1219177) / <c>GetItemByIDWithHero</c> (1219180) -> <c>ItemObject</c> (941889: it has
     ///                 NO Name - fields are ItemID 941892 / Shape 941893 / SID 941894 / SIProp 941898 ->
     ///                 <c>NewItemProp.SID</c> 903860)
     ///   L2 dropcom    <c>OCDropBase.WeaponInfo</c> (1161095, reached via <c>NewPlayerObject.DropOPCom</c>
-    ///                 941957) and <c>DropFirstItemSID</c> (1161138, getter RVA 0xF9C7D0 = 1161155)
+    ///                 941957) and <c>DropFirstItemSID</c> (1161138, getter RVA 0xFEB0D0 = 1161155)
     ///   L3 entitysid  the entity SID itself (already the item SID for the ammo/consumable families)
     /// Table: <c>DataHelper.ItemData</c> (1474981) <c>GetWeaponData</c> 1475025 / <c>GetItemData</c> 1475010 /
     /// <c>GetRareItemData</c> 1475046 / <c>GetKeyItemDataByShape</c> 1475043 -> <c>itemdataclass.Name</c>
     /// 1478824; then <c>DataHelper.RelicData.GetRelicData</c> (1476185) -> <c>relicdataclass.Name</c> 1478889.
-    /// [OBSERVED] <c>ItemManager</c> has NO static config lookup in this build (dump.cs:1236770-1236889 is all
+    /// [OBSERVED] <c>ItemManager</c> has NO static config lookup in this build (api-27663057:1624-1669 is all
     /// inventory/bullet management; <c>GetWeaponType(int)</c> returns an int, not a dataclass), and neither
     /// <c>ItemObject</c> nor <c>NewItemProp</c> carries a Name - so the dataclass table stays the only name
     /// source and is now reached through <see cref="ResolveSingleton"/> instead of GameApi.GetStatic.
@@ -1771,7 +1771,7 @@ internal sealed class EspFeature
     }
 
     /// <summary>
-    /// v0.25.0 r2: name of an <c>ItemObject</c>. It has no <c>Name</c> in this build (dump.cs:949190-949222),
+    /// v0.25.0 r2: name of an <c>ItemObject</c>. It has no <c>Name</c> in this build (api-27663057:1670-1685),
     /// so the value is looked up from its SID; the direct <c>Name</c> read stays first so a future build that
     /// adds one is used for free. <c>SIProp.SID</c> (the runtime item prop) is the last try.
     /// </summary>
@@ -1886,7 +1886,7 @@ internal sealed class EspFeature
     /// <summary>
     /// v0.25.0 r2: reach a <c>Singleton&lt;T&gt;</c> data module. ROOT CAUSE of the live
     /// <c>ESP_NAME_API unavailable</c>: the accessor is the static property <c>instance</c> (and <c>Instance</c>)
-    /// declared on the generic BASE type (<c>Singleton&lt;T&gt;</c>, dump.cs:1021678), and
+    /// declared on the generic BASE type (<c>Singleton&lt;T&gt;</c>, api-27663057:3690), and
     /// <c>Type.GetProperty(name, Static|Public|NonPublic)</c> never returns an INHERITED static member - that
     /// needs <see cref="BindingFlags.FlattenHierarchy"/>, which <see cref="GameApi"/> does not pass. So this
     /// walks the base chain with FlattenHierarchy, then reads the raw <c>s_instance</c> static field on the
@@ -2046,9 +2046,9 @@ internal sealed class EspFeature
 
     /// <summary>
     /// v0.30.0: fill the reflection-backed facts ONCE per entity. The chest-component verdict is a TryCast chain
-    /// over the box NPCs (<c>OCNpc.OCItemBoxNpc</c> dump.cs:1176820, <c>OCLockedBoxNpc</c> 1160581,
+    /// over the box NPCs (<c>OCNpc.OCItemBoxNpc</c> api-27663057:2637, <c>OCLockedBoxNpc</c> 1160581,
     /// <c>OCMagicBoxNpc</c> 1160602, <c>OCRoomChallegeBoxNpc</c> 1160874 - all reachable through
-    /// <c>NewPlayerObject.NPCOPCom</c> dump.cs:949257), and the interact state is the same
+    /// <c>NewPlayerObject.NPCOPCom</c> api-27663057:2087), and the interact state is the same
     /// <see cref="ReadChest"/> route the opened-chest filter uses.
     /// </summary>
     private void Probe(NewPlayerObject o, EntCache e)

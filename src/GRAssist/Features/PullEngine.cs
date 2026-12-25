@@ -1242,7 +1242,7 @@ internal sealed class PullEngine
         // invincibility while the shield/armour layer is EMPTY; with a live layer the target is KEPT
         // (detail=wudi-shield is informational). An unreadable layer keeps the old, conservative behaviour.
         // v0.36.6 — 琉璃屏障 is NOT invincibility either (user report 2026-10-27, docs/evidence/glass-barrier-evidence.md):
-        // the barrier monster carries FIGHT_KEY_WUDI (=5, dump.cs:920151) at full HP until it is first hit - session
+        // the barrier monster carries FIGHT_KEY_WUDI (=5, api-27663057:3431) at full HP until it is first hit - session
         // evidence: id=268460045 sid=23861 fight=37 hp=hpMax skipped as detail=wudi for 64 s, i.e. never shot, so the
         // barrier never broke. A candidate with one of the barrier states is KEPT (detail=glass is informational).
         if ((fight & 1) != 0)
@@ -1265,18 +1265,18 @@ internal sealed class PullEngine
 
     // ---- v0.25.0: 守护 (Shielding) layer ---------------------------------------------------------------
     // The extra layer lives in the server props of PlayerProp — the object behind NewPlayerObject.playerProp
-    // (field 0x48, dump.cs:949238). Confirmed members of that class (dump.cs:909711 `public class PlayerProp`):
-    //   PlayerProp.Shield        long  dump.cs:909745   get_Shield        dump.cs:910025
-    //   PlayerProp.ShieldMax     long  dump.cs:909747   get_ShieldMax     dump.cs:910037
-    //   PlayerProp.ShieldStatus  int   dump.cs:909749   get_ShieldStatus  dump.cs:910049
-    //   PlayerProp.Armor         long  dump.cs:909734   get_Armor         dump.cs:909959
-    //   PlayerProp.ArmorMax      long  dump.cs:909735   get_ArmorMax      dump.cs:909965
-    //   PlayerProp.ExcessShield  long  dump.cs:909819   get_ExcessShield  dump.cs:910469
-    //   PlayerProp.ClientShield  long  dump.cs:909832   get_ClientShield  dump.cs:910547
-    // The client-side shield simulator that keeps those in sync is OCShieldCal (dump.cs:956052; fields
+    // (field 0x48, api-27663057:2068). Confirmed members of that class (api-27663057:2746 `public class PlayerProp`):
+    //   PlayerProp.Shield        long  api-27663057:2778   get_Shield        api-27663057:2930
+    //   PlayerProp.ShieldMax     long  api-27663057:2780   get_ShieldMax     api-27663057:2934
+    //   PlayerProp.ShieldStatus  int   api-27663057:2782   get_ShieldStatus  api-27663057:2938
+    //   PlayerProp.Armor         long  api-27663057:2767   get_Armor         api-27663057:2908
+    //   PlayerProp.ArmorMax      long  api-27663057:2768   get_ArmorMax      api-27663057:2910
+    //   PlayerProp.ExcessShield  long  api-27663057:2852   get_ExcessShield  api-27663057:3078
+    //   PlayerProp.ClientShield  long  api-27663057:2865   get_ClientShield  api-27663057:3104
+    // The client-side shield simulator that keeps those in sync is OCShieldCal (api-27663057:2717; fields
     // m_ShieldStatus 0x50 / m_Shield 0x58 / m_ShieldMax 0x60 / m_RShield 0x68 / excessShield 0x70), and the
     // blood bar consumes the same triple through OCBloodBar.SetBloodBarValue(health, armor, shield)
-    // (dump.cs:950122) / SetBloodBarValueMax(healthMax, armorMax, shieldMax) (dump.cs:950128) — which is why a
+    // (api-27663057:2369) / SetBloodBarValueMax(healthMax, armorMax, shieldMax) (api-27663057:2371) — which is why a
     // shielded monster's HP segment can read as empty while its shield segment is full.
     // [OPEN] Which of Shield / Armor the 守护 level modifier actually fills is NOT settled by the dump (the
     // buff table is data, not code): both are therefore treated as "still alive", and the log carries the
@@ -1318,10 +1318,10 @@ internal sealed class PullEngine
             var p = o.playerProp;                                           // NewPlayerObject 0x48
             if (p != null)
             {
-                try { shield = p.Shield; read = true; } catch { }           // dump.cs:909745 / get_Shield 904867
-                try { shieldMax = p.ShieldMax; } catch { }                  // dump.cs:909747
-                try { armor = p.Armor; } catch { }                          // dump.cs:909734
-                try { status = p.ShieldStatus; } catch { }                  // dump.cs:909749
+                try { shield = p.Shield; read = true; } catch { }           // api-27663057:2778 / get_Shield 904867
+                try { shieldMax = p.ShieldMax; } catch { }                  // api-27663057:2780
+                try { armor = p.Armor; } catch { }                          // api-27663057:2767
+                try { status = p.ShieldStatus; } catch { }                  // api-27663057:2782
             }
         }
         catch { }
@@ -1354,8 +1354,8 @@ internal sealed class PullEngine
     // The 钱龙关 dragon (宝箱怪, the user's 「金龙」) fields decoys - 钱尤 - that are entities of their own, created from their
     // own model rows: monsterconfig_16 / modeldata 2344-2346 「一/二/三幕宝箱怪分身」 (ModelFile 2341_fake / 2342_fake /
     // 2343_fake); no real 钱龙 row uses those shapes (evidence D3-D6). NewPlayerObject.Shape (0x2C) is written once, by
-    // NewPlayerObject.SetInit (RVA 0xEFF4E0) from PlayerProp.get_Shape, and is the key SetInit hands to
-    // ModelData.GetModelData (RVA 0x96D480); nothing writes 0x2C afterwards (D8-D12). The SID cannot be used: 23422 /
+    // NewPlayerObject.SetInit (RVA 0xF334B0) from PlayerProp.get_Shape, and is the key SetInit hands to
+    // ModelData.GetModelData (RVA 0x99EA90); nothing writes 0x2C afterwards (D8-D12). The SID cannot be used: 23422 /
     // 23432 are 钱尤 in monsterdata_3001 but the real 钱龙 in monsterdata_3020 (D5, D17).
     private const int MoneyDragonFightType = 134221842;   // the 13 宝箱怪 rows of monsterconfig_16 (D3), decoys included
     private const int DecoyShapeMin = 2344, DecoyShapeMax = 2346;
@@ -1408,7 +1408,7 @@ internal sealed class PullEngine
     }
 
     // ---- v0.23.1: 精英黄眉枪手「哨子」例外 (docs/evidence/whistle-exception-evidence.md) --------------------
-    // SID 7118 = CommonDefine.StateDefine.EleRiderSummonCount (dump.cs:1494458); 7166 (EleFlyCount, dump.cs:1494459,
+    // SID 7118 = CommonDefine.StateDefine.EleRiderSummonCount (api-27663057:694); 7166 (EleFlyCount, api-27663057:695,
     // statedata 「#NT#精英飞鸟骑士飞行狂暴状态」) takes the same blood-bar path and, since v0.36.7, cancels the undie rule
     // only (evidence §9).
     private const int WhistleStateSid = 7118;
@@ -1788,7 +1788,7 @@ internal sealed class PullEngine
     }
 
     /// <summary>v0.36.6: the first <see cref="WudiStatesMaxSids"/> entries of
-    /// <c>StateManager.GetStateCache(pid).StateSIDList</c> (dump.cs:932255 / GOStateCache 0x18) for the probe line.
+    /// <c>StateManager.GetStateCache(pid).StateSIDList</c> (api-27663057:4911 / GOStateCache 0x18) for the probe line.
     /// Probe only (<= 40 calls per session); "?" when the cache cannot be read.</summary>
     private static string StateSidsText(int pid)
     {
@@ -1825,9 +1825,9 @@ internal sealed class PullEngine
 
     // ---- v0.36.9: 沉睡石像 (docs/evidence/petrified-monster-evidence.md) --------------------------------------------
     // Room challenge 1062 「沉睡石像」 (「小心射击，不要惊醒石化怪物！」) keeps its monsters in state 7942 「#NT#石化怪石化状态」 =
-    // StateDefine.STATE_PETROCHEMICAL (dump.cs:1494412). NewPlayerObject.IsPetrochemical (RVA 0xEFEC60) is
+    // StateDefine.STATE_PETROCHEMICAL (api-27663057:648). NewPlayerObject.IsPetrochemical (RVA 0xF32C30) is
     // StateEffDict.ContainsKey(7942) - OCState.AddStateEff puts 7942 there although it has no effect - and
-    // IsAutoFireTarget (0xEFE9C0) asks StateManager.HasStateSID(pid, 7942); InState reads both (evidence P10-P13).
+    // IsAutoFireTarget (0xF32990) asks StateManager.HasStateSID(pid, 7942); InState reads both (evidence P10-P13).
     // 7943 「石化溶解」 is not checked: neither game predicate does.
     private const int PetrifiedSid = 7942;
     private const float StoneTtl = 0.25f;
@@ -2011,7 +2011,7 @@ internal sealed class PullEngine
     }
 
     // ---- v0.36.8: 贯月仓 cannons (docs/evidence/ufo-cannon-evidence.md) ----------------------------------------
-    // The saucer's ServerMoveCom (NewPlayerObject 0xE8, dump.cs:949260) is a UFOAirMoveCom - the only ClientViewMove,
+    // The saucer's ServerMoveCom (NewPlayerObject 0xE8, api-27663057:2090) is a UFOAirMoveCom - the only ClientViewMove,
     // which OCRagdollUFO.CreateRagdoll uses to fly the wreck off the map (evidence U9/U10); its cannons carry a
     // UFOCannonMoveCom, which only turns (U12). The runtime class is read once per entity; the SIDs seen in the session
     // log (24011 / 24012) and the elite row (34011) back it up when the class says otherwise or cannot be read.
@@ -2206,7 +2206,7 @@ internal sealed class PullEngine
     }
 
     /// <summary>v0.14.4 (B): is the game's ADS input held? This is the EXACT input the game's own camera snap
-    /// reads - <c>Input.GetButton("Fire2")</c> in ThirdPersonCamera.Apply (RVA 0x106B610, decompiled-logic.md §4).</summary>
+    /// reads - <c>Input.GetButton("Fire2")</c> in ThirdPersonCamera.Apply (RVA 0x10B9E10, decompiled-logic.md §4).</summary>
     private static bool GameAdsHeld()
     {
         try { return Input.GetButton("Fire2"); } catch { return false; }
@@ -2266,7 +2266,7 @@ internal sealed class PullEngine
             return;
         }
 
-        // v0.14.4 (B): the game's own ADS yaw snap. ThirdPersonCamera.Apply (RVA 0x106B610, decompiled-logic.md §4)
+        // v0.14.4 (B): the game's own ADS yaw snap. ThirdPersonCamera.Apply (RVA 0x10B9E10, decompiled-logic.md §4)
         // sets `snap = true` the moment Input.GetButton("Fire2") is held and drives the yaw with
         // snapSmoothLag/snapMaxSpeed toward the player's facing, clearing `snap` only once the error drops below
         // 3 deg. That snap is the authoritative writer of the SAME yaw our pull wants to write, so while it runs
@@ -2870,7 +2870,7 @@ internal sealed class PullEngine
 
     /// <summary>
     /// v0.35.0 — the entity has no bullet-hittable weak-tagged collider in its hierarchy: fall back to
-    /// <c>OCBodyPart.GetWeakTrans</c> (RVA 0xF8D560), but only when it returned a real tagged node - its own fallback is
+    /// <c>OCBodyPart.GetWeakTrans</c> (RVA 0xFDBE60), but only when it returned a real tagged node - its own fallback is
     /// <c>centerPointTrans</c>, which is the body, not a weak spot. The point is that node's collider centre (or the node);
     /// the old angle / visibility / at-feet rules apply.
     /// </summary>
@@ -2975,7 +2975,7 @@ internal sealed class PullEngine
         catch { return false; }
     }
 
-    // ---- v0.19.0 strict-LOS masks. `Layer.Mask` constants (dump.cs:912561/912578), decoded in
+    // ---- v0.19.0 strict-LOS masks. `Layer.Mask` constants (api-27663057:1687/1704), decoded in
     // docs/evidence/outline-los-evidence.md §2.1: AimatMask = {0,12,16,17,30,31}, RayCastCartoonMask =
     // {0,11,12,16,30,31}. The UNION is the right blocker set for our predicate - it adds layer 11 (the enemy
     // BODY, `Layer.Mask.RayCastMonster` = 2048), which AimatMask is missing, so the target's own body
@@ -3064,7 +3064,7 @@ internal sealed class PullEngine
     /// "0.5 m in front of the camera" origin is GONE - no mask contains the hero's layer, so the offset was
     /// unnecessary, and it silently skipped every wall within 0.5 m), verdict by DISTANCE and never by the
     /// RaycastAll array order (the game itself List.Sort's before scanning: AimAssistCtrl.CheckRaycastAll,
-    /// RVA 0xD75850). Throws only when Physics itself throws - the caller fails OPEN there.
+    /// RVA 0xDA8D10). Throws only when Physics itself throws - the caller fails OPEN there.
     /// </summary>
     // v0.34.1 (perf): the reusable LOS result buffers (game-heap arrays allocated once) and the name-sampling clock.
     private const int RayBufSize = 32, OvlBufSize = 16;
@@ -3082,7 +3082,7 @@ internal sealed class PullEngine
         // guard against the hero's own colliders (IsUnder(hero) below is kept) and closes the "peeking a
         // corner / standing in a doorway" hole of the evidence note §2.4 (hole 2).
         _ovl++;
-        // v0.34.1 (perf): fill a reusable buffer (OverlapSphereNonAlloc, dump.cs:409788); a FULL buffer falls back
+        // v0.34.1 (perf): fill a reusable buffer (OverlapSphereNonAlloc, api-27663057:5407); a FULL buffer falls back
         // to the allocating call so the verdict is exactly the old one.
         _ovlBuf ??= new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Collider>(OvlBufSize);
         var near = _ovlBuf;
@@ -3112,7 +3112,7 @@ internal sealed class PullEngine
         // sits just inside its mesh; hits at/behind the point are not blockers. The -0.15 m epsilon is on
         // THIS SKIP ONLY (note §2.4: "keep the epsilon only on the skip").
         _rays++;
-        // v0.34.1 (perf): RaycastNonAlloc (dump.cs:409711) into a reusable buffer instead of a new RaycastHit[] on
+        // v0.34.1 (perf): RaycastNonAlloc (api-27663057:5387) into a reusable buffer instead of a new RaycastHit[] on
         // the GAME heap per check; a full buffer falls back to RaycastAll (identical hit set - the verdict below is by
         // distance, never by order).
         _rayBuf ??= new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit>(RayBufSize);
@@ -3328,7 +3328,7 @@ internal sealed class PullEngine
     /// <summary>
     /// v0.24.0 — the camera that PROJECTS the world for the pull (<c>WorldToViewportPoint</c> / the pixel offset
     /// fed to the mouse). In third person the rendered view belongs to <c>CameraManager.TpsCameraCom</c>
-    /// (<c>dump.cs:1009683</c> public static property over the private <c>_tpsCameraCom</c>, 0x18); when that
+    /// (<c>api-27663057:284</c> public static property over the private <c>_tpsCameraCom</c>, 0x18); when that
     /// component is live it is used, otherwise the main camera - and always the main camera in first person.
     /// READ ONLY: this adds no camera writer, the pull still writes nothing but a bounded relative mouse delta.
     /// The DIRECTION base stays <see cref="CameraTransform"/> so the aim maths is unchanged.

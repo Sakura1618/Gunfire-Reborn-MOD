@@ -19,11 +19,11 @@ internal enum HitZone : byte
 /// v0.35.0 — the tag → <see cref="HitZone"/> table. PURE DATA (no Unity / IL2CPP reference), compiled standalone by
 /// <c>tools/test_combat_perf.ps1</c>. Evidence: docs/evidence/absorb-weakspot-shield-evidence.md §3–§4.
 /// <list type="bullet">
-/// <item>Weak = <c>Mon_Hit_Part.HPDict[2|17|22|23]</c>, the four tags <c>SkillFunction.IsWeakHit</c> (RVA 0x17505D0)
-/// accepts; the game takes <c>hitpart</c> from the hit collider's tag (<c>CTCalHitInfo</c>, RVA 0x174B3E0).</item>
+/// <item>Weak = <c>Mon_Hit_Part.HPDict[2|17|22|23]</c>, the four tags <c>SkillFunction.IsWeakHit</c> (RVA 0x17791B0)
+/// accepts; the game takes <c>hitpart</c> from the hit collider's tag (<c>CTCalHitInfo</c>, RVA 0x1773FC0).</item>
 /// <item>WeakAlt = <c>Monster_SpecialWeakness</c> (<c>OCBodyPart.GetWeakTrans</c>'s TAT-boss tag) and
 /// <c>Monster_SwitchColliderWeakness</c> (a <c>Tag</c> constant) - <c>[OPEN]</c> whether the server pays them.</item>
-/// <item>Shield = <c>HitMetalDefine.ShieldTagLst</c> (.cctor RVA 0x97B7F0) + the HPDict energy / challenge shields
+/// <item>Shield = <c>HitMetalDefine.ShieldTagLst</c> (.cctor RVA 0x9ACE00) + the HPDict energy / challenge shields
 /// (24–26) + <c>Barriar</c> (HPDict 21, metal "shield"; <c>[INFERENCE]</c>).</item>
 /// <item>Hard = HPDict 13 / 19.</item>
 /// </list>

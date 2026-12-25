@@ -9,18 +9,18 @@ namespace GRAssist;
 /// <summary>
 /// v0.19.0 — 掉落物吸取范围 (user: 「增加一个掉落物吸取范围…游戏本身有吸取，改它的范围，GUI 提供可调整的距离」).
 ///
-/// The knob is <c>OCDrop.OCDropBase.AutoPickRange</c> (public float, offset 0x80, dump.cs:1177397), the radius
+/// The knob is <c>OCDrop.OCDropBase.AutoPickRange</c> (public float, offset 0x80, api-27663057:2413), the radius
 /// the game's own magnet loop compares against (<c>Vector3.Distance(player, drop) &lt;= AutoPickRange</c>).
-/// <c>DropManager.AutoPickUpUpdate</c> (0xC3EDD0) reads the radius each pass, after updating guidance.
+/// <c>DropManager.AutoPickUpUpdate</c> (0xC2D550) reads the radius each pass, after updating guidance.
 /// The original radius is set at spawn. A config value of 0 keeps the game's value for each drop.
 ///
 /// The iteration is supplied by the game: the postfix rides <c>OCDrop.OCDropBase.UpdateGuidanceEffect(Transform)</c>
-/// (RVA 0xF9C080, unique). Build 27492174 calls it from the merged <c>AutoPickUpUpdate</c> loop.
+/// (RVA 0xFEA980, unique). Build 27663057 calls it from the merged <c>AutoPickUpUpdate</c> loop.
 /// The guidance argument can be a summon transform. The distance sample uses the local hero's position.
-/// See docs/evidence/build-27492174-evidence.md.
+/// See docs/evidence/build-27663057-evidence.md.
 ///
 /// The game's rule that WEAPONS are never auto-picked stays intact by construction: only <c>OCDropNormal</c>
-/// (+ its subclasses) ever registers with <c>DropManager.AddAutoPickItem</c> (0xC3E6B0, one call site, guarded
+/// (+ its subclasses) ever registers with <c>DropManager.AddAutoPickItem</c> (0xC2CE30, one call site, guarded
 /// by <c>IsAutoOP</c>), so <c>OCDropEquip</c>/<c>OCDropMagicWand</c> can never reach the distance test - a wider
 /// radius cannot change that.
 ///

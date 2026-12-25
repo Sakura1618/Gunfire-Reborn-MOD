@@ -15,11 +15,11 @@ namespace GRAssist;
 ///     the player on the bind, so injecting the key cannot pollute the bind sample.
 ///
 ///   * <c>Hold</c>/<c>Toggle</c> — the game's OWN jump entry, no keyboard at all:
-///       <c>HeroMoveState.HeroMoveMotor.OnJump(bool bJump)</c> — dump.cs:1185705, RVA <c>0x150E9C0</c>
-///       is reached through <c>CharacterMotionManager.HMMJS</c> (dump.cs:940248, static field 0xD0)
+///       <c>HeroMoveState.HeroMoveMotor.OnJump(bool bJump)</c> — api-27663057:1573, RVA <c>0x15374A0</c>
+///       is reached through <c>CharacterMotionManager.HMMJS</c> (api-27663057:358, static field 0xD0)
 ///       with <see cref="GameApi.InvokeGuarded"/>.
-///     In build 27492174 the body is <c>if (bJump) inputJump = true;</c>. The one-shot request flag is
-///     <c>HeroMoveMotor.inputJump</c> at 0x34 (dump.cs:1185562). <c>ApplyGravityAndJumping</c> can consume
+///     In build 27663057 the body is <c>if (bJump) inputJump = true;</c>. The one-shot request flag is
+///     <c>HeroMoveMotor.inputJump</c> at 0x34 (api-27663057:1484). <c>ApplyGravityAndJumping</c> can consume
 ///     an airborne request and add upward velocity. See docs/evidence/build-27221331-evidence.md §4.
 ///       - The game consumes the flag. The timed read-back clears a request left pending on the same motor;
 ///       - the flag is consumed by the motor (vanilla play proves it: if it were never cleared, one Space press
@@ -29,10 +29,10 @@ namespace GRAssist;
 ///         the whole point of the route (v0.25.0–v0.27.x used synthetic Space in every mode and died exactly
 ///         here: our own keyup cleared the logical key state while the player was still holding Space, and
 ///         Windows never re-sends the keydown, so the 0.25 s grace window could not carry the feature).
-///     NOTE: <c>CharacterMotorCtrl.OnJump</c> (dump.cs:1005110, RVA 0x128C2C0) is a DIFFERENT class and is NOT what
+///     NOTE: <c>CharacterMotorCtrl.OnJump</c> (api-27663057:575, RVA 0x12B5070) is a DIFFERENT class and is NOT what
 ///     HMMJS is; it must not be called.
 ///
-/// Landing detection uses <c>HeroMoveMotor.IsGrounded()</c> (dump.cs:1185807, RVA 0x150DFC0).
+/// Landing detection uses <c>HeroMoveMotor.IsGrounded()</c> (api-27663057:1607, RVA 0x1536AA0).
 /// Each ground contact allows one request. Another request requires an airborne sample followed by a grounded
 /// sample. Both input routes require control and a free jump latch. Presses are at least
 /// <c>1000 / Bhop/MaxJumpsPerSec</c> ms apart, and a synthetic press is released after 40 ms.
@@ -267,7 +267,7 @@ internal sealed class BhopFeature
         }
     }
 
-    /// <summary>v0.28.0: resolve <c>HeroMoveMotor.OnJump(bool)</c> once (dump.cs:1185705, RVA 0x150E9C0).</summary>
+    /// <summary>v0.28.0: resolve <c>HeroMoveMotor.OnJump(bool)</c> once (api-27663057:1573, RVA 0x15374A0).</summary>
     private MethodInfo OnJumpMi()
     {
         try
@@ -279,7 +279,7 @@ internal sealed class BhopFeature
     }
 
     /// <summary>
-    /// v0.28.0 — bounded read-back of <c>inputJump</c> (field 0x34, dump.cs:1185562) 0.5 s after an API press was
+    /// v0.28.0 — bounded read-back of <c>inputJump</c> (field 0x34, api-27663057:1484) 0.5 s after an API press was
     /// released. The motor is expected to consume the flag itself (vanilla play depends on it); if it is still set
     /// we clear it once and log <c>BHOP_REL</c>, so a stuck request can neither auto-jump forever nor hide.
     /// </summary>

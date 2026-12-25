@@ -193,7 +193,7 @@ internal static class InteractFire
         return "skills=" + skills + " acts=" + acts;
     }
 
-    /// <summary>CheckTriggerDefine (dump.cs:971422).</summary>
+    /// <summary>CheckTriggerDefine (api-27663057:602).</summary>
     private static string OpKind(int t) => t switch
     {
         0 => "none", 1 => "default", 2 => "npc", 3 => "teamer", 4 => "drop", 5 => "build",

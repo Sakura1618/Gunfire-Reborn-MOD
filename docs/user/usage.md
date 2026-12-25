@@ -1,6 +1,6 @@
 # GRAssist 使用手册
 
-适用模组版本 **v0.50.0**，游戏 build **27492174**。
+适用模组版本 **v0.50.1**，游戏 build **27663057**。
 
 这份手册只写**当前版本**能用的东西：
 - 完整配置键表（自动生成）：[config-reference.md](config-reference.md)——面板上没有的细调参数都在这里，默认值就是模组自己的判断
@@ -191,8 +191,8 @@ v0.35.0 删掉的面板页：暴力、瞄准、子弹、自动扳机、界面（
 ### 3.1 启动时应该看到
 
 ```
-LOAD          GRAssist loaded v0.50.0 (verified against game build 27492174)
-HOOK_BUILD    ok ... build=27492174 folded=9032 (deny-list active)
+LOAD          GRAssist loaded v0.50.1 (verified against game build 27663057)
+HOOK_BUILD    ok ... build=27663057 folded=9026 (deny-list active)
 IMGUI_LOAD    dir='…\BepInEx\plugins\GRAssist' ok handle=0x…
 TICK_PATCH    patched 11/11
 LATE_PATCH    patched 3/3 …
@@ -262,7 +262,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 ### 4.1 面板打不开
 
 1. **先查游戏版本。** 游戏更新后，如果模组尚未适配新的构建指纹，就会自动熔断。打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，找到本次启动的 `HOOK_BUILD`。出现 `MISMATCH` 时，面板和功能会全部停用。安装匹配当前游戏版本的模组后再试。
-2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.50.0]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
+2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.50.1]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
 3. **核对面板和按键。** 如果 `HOOK_BUILD ok`，检查 `IMGUI_LOAD … ok`、`IMGUI_ACTIVE … active=True` 和 `MENU_KEY`。把游戏窗口切回前台，按设置中的菜单键或备用键。默认是 Home 和 F7。
 
 ### 4.2 闪退

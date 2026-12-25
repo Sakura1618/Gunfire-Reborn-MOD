@@ -20,7 +20,7 @@ namespace GRAssist;
 /// (`GenerateNativeToManagedTrampoline`: `array = Original.GetParameters()` then `EmitConvertArgumentToManaged`),
 /// so a hook's own parameter declarations CANNOT influence it - what decides the layout is the ADDRESS:
 ///  * the linker folds identical method bodies (ICF), and `CServerArg.GetAimTargetPosition` is a `return default`
-///    stub whose RVA `0x12B2C70` is shared by 109 methods. Patching it detours all 109; the first folded sibling
+///    stub whose RVA `0x12D95A0` is shared by 109 methods. Patching it detours all 109; the first folded sibling
 ///    the game calls arrives with a completely different argument layout, the trampoline reads a non-pointer
 ///    stack/register slot as an IL2CPP object pointer, and `il2cpp_object_get_class` raises the hard
 ///    `AccessViolationException` (not a managed exception - it kills the process);
@@ -30,10 +30,10 @@ namespace GRAssist;
 /// Deny-list (v0.33.0): EVERY address shared by 2+ methods in the current build, generated from
 /// `build/dump-&lt;buildid&gt;/script.json` by `tools/gen_folded_stubs.mjs` into `FoldedStubs.g.cs` and applied only while
 /// the running GameAssembly.dll matches its PE fingerprint. The three addresses that motivated the guard are in it:
-///   0x12B2C70 — 109 methods: CServerArg.GetAimTargetPosition / GetSceneCenterPosition / CalCameraDir / … (§2.3 of
+///   0x12D95A0 — 109 methods: CServerArg.GetAimTargetPosition / GetSceneCenterPosition / CalCameraDir / … (§2.3 of
 ///               the decompiled-logic evidence)
-///   0x12C8B50 — 53 methods, including CServerArg.GetSpreadAccuracy.
-///   0x717130  — 1583 methods: CCartoonBase.GetBullet / GetTraceBullet / …
+///   0x12EF560 — 53 methods, including CServerArg.GetSpreadAccuracy.
+///   0x717390  — 1584 methods: CCartoonBase.GetBullet / GetTraceBullet / …
 ///
 /// The guard also refuses two bindings that resolve to the SAME address (proof of folding at runtime) and
 /// records the resolved RVA of every binding in the `*_PATCH` line, so the evidence stays auditable.

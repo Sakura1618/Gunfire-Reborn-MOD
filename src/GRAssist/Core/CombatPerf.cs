@@ -20,7 +20,7 @@ internal static class CombatPerf
     private static int _windowCandidates = -1, _windowEligible = -1, _windowRays, _windowOverlaps;
     private static bool _disabled;
     // v0.34.1: the GAME heap (IL2CPP / Boehm) collection counter. Wired by Plugin once the game is ready
-    // (Il2CppSystem.GC.CollectionCount, System.GC$CollectionCount RVA 0x243E320 - a read, never hooked); null in
+    // (Il2CppSystem.GC.CollectionCount, System.GC$CollectionCount RVA 0x24685E0 - a read, never hooked); null in
     // the isolated regression. A COMBAT_PERF spike with gameGc>=1 is a game GC pause landing in that frame.
     internal static Func<int> GameGcCount;
     private static int _ggc = -1, _windowGgc = -1;

@@ -428,13 +428,13 @@ internal static class Settings
             "longer on the panel). Logged as AIM_POINT used=(..) src=<tag> off=<m>.");
         RespectGameSnap = cfg.Bind("Aim", "RespectGameSnap", true,
             "v0.14.4: while the player holds ADS (right mouse / Fire2) the game's own third-person camera snap " +
-            "runs (ThirdPersonCamera.Apply, RVA 0x106B610: `snap=true` on Input.GetButton(\"Fire2\"), yaw driven by " +
+            "runs (ThirdPersonCamera.Apply, RVA 0x10B9E10: `snap=true` on Input.GetButton(\"Fire2\"), yaw driven by " +
             "snapSmoothLag/snapMaxSpeed, cleared once the error is < 3 deg - decompiled-logic.md §4). That snap " +
             "writes the SAME yaw our pull wants to write, so the pull is suspended while it is active (logged " +
             "AIM_SKIP reason=game-snap) and resumes the moment ADS is released. Off = the pull always writes.");
         SilentAim = cfg.Bind("Aim", "SilentAim", false,
             "v0.15.0/v0.34.0: 静默自瞄 - redirect the SHOT, never the camera. A postfix on CArgBase.GetScreenRayEndPos " +
-            "(RVA 0x12C49A0, unique, 3 callers) returns the shared target solution's point itself (the live weak/head/" +
+            "(RVA 0x12EB3B0, unique, 3 callers) returns the shared target solution's point itself (the live weak/head/" +
             "body anchor, plus the intercept lead when Aim/PredictLead is on) for every shot of ours whose target lies " +
             "within Aim/SilentAimMaxDeg of the crosshair; any other shot is left untouched (v0.34.0: no partial " +
             "rotation - that only ever missed). The ray's own spread/fan deviation is kept around the target and the " +
@@ -594,7 +594,7 @@ internal static class Settings
             "while AutoSkill/Enabled is on.");
         BulletTracking = cfg.Bind("Aim", "BulletTracking", false,
             "v0.16.0/v0.34.0: 子弹追踪 - OUR OWN fired bullets home in on the target. v0.34.0 re-hooked it onto the real " +
-            "hit path: a prefix on RayCastCartoon.HitTargetCtrl (RVA 0x18E82B0, virtual slot 32) re-aims " +
+            "hit path: a prefix on RayCastCartoon.HitTargetCtrl (RVA 0x1910E90, virtual slot 32) re-aims " +
             "m_checkbulletattdir (0x150, the direction the game ray-casts every frame) from the bullet's position, " +
             "and m_showbulletattdir (0x168, the tracer) from the tracer's position, before the game advances them. " +
             "The v0.16.0 ServerUpdateRay hook only ever saw OTHER casters' rays (0 applies in 10 sessions). Each " +
@@ -744,7 +744,7 @@ internal static class Settings
             "and we must not steal it). Evidence: docs/evidence/outline-los-evidence.md 1 + its v0.20.1 Correction. " +
             "Default OFF.");
         // v0.19.0 — 拾取: widen the game's own auto-pick magnet radius. The knob is
-        // OCDrop.OCDropBase.AutoPickRange (public float, offset 0x80, dump.cs:1177397); DropManager.
+        // OCDrop.OCDropBase.AutoPickRange (public float, offset 0x80, api-27663057:2413); DropManager.
         // AutoPickUpUpdate reads it EVERY FRAME, so a write on a live drop takes effect on the next frame, and
         // the value is per drop (the game sets it once at spawn: 10 m big / 5 m small / a per-row value).
         PickupEnabled = cfg.Bind("Pickup", "Enabled", false,
@@ -789,7 +789,7 @@ internal static class Settings
             "we never build a rig. Reverted on disable / level change / death. While TPS is active the aim pull " +
             "writes nothing (AIM_SKIP reason=tps) unless AimFollow is on. Logged as TPS on|off.");
         TpsMode = cfg.Bind("ThirdPerson", "Mode", "FREE",
-            "v0.11.0: which TpsMode to request (dump.cs:939013): FREE = 0 (generic third-person boom, the " +
+            "v0.11.0: which TpsMode to request (api-27663057:4981): FREE = 0 (generic third-person boom, the " +
             "default), FIXED = 1, LION_FREE = 2, WIN_GOD = 3 (the last three are skill presets).");
         TpsAimFollow = cfg.Bind("ThirdPerson", "AimFollow", false,
             "v0.11.0: allow the aim pull in third person. It needs the WEAPON's fire origin (muzzle / " +
@@ -824,7 +824,7 @@ internal static class Settings
         // v0.37.0 — 移速调节: postfix on HeroMoveMotor.GetDesiredHorizontalVelocity; only the returned value changes.
         MoveEnabled = cfg.Bind("Move", "Enabled", false,
             "v0.37.0: 移速调节 - scale the hero's movement speed. A postfix on HeroMoveState.HeroMoveMotor." +
-            "GetDesiredHorizontalVelocity (RVA 0x150DA40, the one place the motor turns its speed fields into the " +
+            "GetDesiredHorizontalVelocity (RVA 0x1536520, the one place the motor turns its speed fields into the " +
             "velocity it moves towards) multiplies the RETURNED velocity by Move/Multiplier and then clamps it to " +
             "Move/MaxSpeed. No game field is written, so switching it off gives the game's own speed back on the next " +
             "frame. Only the local hero's motor (CharacterMotionManager.HMMJS) is touched, and skill-forced moves " +
@@ -838,7 +838,7 @@ internal static class Settings
             "of speed buffs (无限轮回) cannot push the hero past it. The heroes' base speed is 5.0-6.0 m/s " +
             "(herodata BaseAttr.MoveSpeed 500-600, divided by 100). Default 0.");
 
-        // NOTE: no ThirdPerson/Distance key - CameraBoomConfig.TargetArmLength (dump.cs:911414) is a field on a
+        // NOTE: no ThirdPerson/Distance key - CameraBoomConfig.TargetArmLength (api-27663057:171) is a field on a
         // config whose owning CameraBoom instance is not statically reachable, so there is no safe handle to
         // adjust the boom distance and the key was deliberately skipped (see docs/history/features.md v0.11.0).
         EspEnable = cfg.Bind("ESP", "Enabled", false, "F3: draw the ESP overlay.");

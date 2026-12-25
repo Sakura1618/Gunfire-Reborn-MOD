@@ -12,14 +12,14 @@ namespace GRAssist;
 ///
 /// Evidence: docs/evidence/nospread-visual-boss-skip-evidence.md §3 (build 25979701).
 /// <list type="bullet">
-/// <item><c>Sight_logic.Recoil()</c> RVA <c>0x13D4170</c> (unique, 1 caller = <c>Update</c>): grows
+/// <item><c>Sight_logic.Recoil()</c> RVA <c>0x13FD080</c> (unique, 1 caller = <c>Update</c>): grows
 /// <c>SightData.CurPosDis</c> (+0x18) out of the per-shot budget <c>CurRecoilSave</c> (+0x10), which
 /// <c>Fire</c> re-seeds from <c>RecoilDis</c> on every shot. Zeroing the budget and skipping the method
 /// stops the arms from opening.</item>
-/// <item><c>Sight_logic.UpdateBulletTrack()</c> RVA <c>0x13D5330</c> (unique, 1 caller = <c>Update</c>):
+/// <item><c>Sight_logic.UpdateBulletTrack()</c> RVA <c>0x13FE240</c> (unique, 1 caller = <c>Update</c>):
 /// the separate bullet-track ring driven by <c>BulletRecoilNum</c> (+0x1C). Zeroing it lets the original
 /// run its own recover branch, so the ring shrinks back instead of growing.</item>
-/// <item><c>Sight_logic.BulletRecoil</c> (RVA 0x13D0B90) has <b>0</b> call sites in this build — not patched.</item>
+/// <item><c>Sight_logic.BulletRecoil</c> (RVA 0x13F9AA0) has <b>0</b> call sites in this build — not patched.</item>
 /// </list>
 ///
 /// Discipline: both prefixes are inert unless <c>General/Enabled &amp;&amp; Aim/NoSpread</c> and a live hero is
@@ -75,9 +75,9 @@ internal static class NoSpreadVisual
 
         int n = (_recoil ? 1 : 0) + (_track ? 1 : 0);
         Plugin.Heartbeat("SPREAD_VISUAL_PATCH", n == 2
-            ? "2/2 Sight_logic.Recoil/0 (RVA 0x13D4170) + Sight_logic.UpdateBulletTrack/0 (RVA 0x13D5330) -> bloom hold (Aim/NoSpread)"
+            ? "2/2 Sight_logic.Recoil/0 (RVA 0x13FD080) + Sight_logic.UpdateBulletTrack/0 (RVA 0x13FE240) -> bloom hold (Aim/NoSpread)"
             : n == 1
-                ? "1/2 Sight_logic." + (_recoil ? "Recoil/0 (RVA 0x13D4170)" : "UpdateBulletTrack/0 (RVA 0x13D5330)") +
+                ? "1/2 Sight_logic." + (_recoil ? "Recoil/0 (RVA 0x13FD080)" : "UpdateBulletTrack/0 (RVA 0x13FE240)") +
                   " bound; the other prefix did NOT bind - the crosshair bloom is only partly held (Aim/NoSpread)"
                 : "0/2 no Sight_logic bloom prefix bound - 无扩散 keeps the shot-only SPREAD_AIM route");
     }
@@ -107,7 +107,7 @@ internal static class NoSpreadVisual
             if (sd == null) { Skip("no-sightdata"); return true; }
             if (GameApi.F(GameApi.GetInst(sd, "CurRecoilSave")) != 0f)
             {
-                GameApi.SetInst(sd, "CurRecoilSave", 0f);      // -> set_CurRecoilSave (RVA 0x9282B0)
+                GameApi.SetInst(sd, "CurRecoilSave", 0f);      // -> set_CurRecoilSave (RVA 0x8EF3F0)
                 _recoilZero++;
             }
             _applies++;
@@ -131,7 +131,7 @@ internal static class NoSpreadVisual
             if (sd == null) { Skip("no-sightdata"); return true; }
             if (GameApi.F(GameApi.GetInst(sd, "BulletRecoilNum")) != 0f)
             {
-                GameApi.SetInst(sd, "BulletRecoilNum", 0f);    // -> set_BulletRecoilNum (RVA 0x8C6FE0)
+                GameApi.SetInst(sd, "BulletRecoilNum", 0f);    // -> set_BulletRecoilNum (RVA 0xE2DD00)
                 _trackZero++;
             }
             return true;                                        // original -> BulletRecover branch

@@ -11,10 +11,10 @@ namespace GRAssist;
 /// Evidence: docs/evidence/move-speed-evidence.md.
 ///
 /// The hero's motor is <c>HeroMoveState.HeroMoveMotor</c>; the local hero's instance is <c>CharacterMotionManager.HMMJS</c>
-/// (static 0xD0, dump.cs:940248). Three game paths write its speed fields 0x38-0x44: the "Speed"
+/// (static 0xD0, api-27663057:358). Three game paths write its speed fields 0x38-0x44: the "Speed"
 /// property change (PlayerPropChange -> SetSpeed(Speed / 100), where the buffs land), ConcentrationStatu (reads
 /// GetHeroSpeed back as its base, then SetSpeed(curve x base)) and GlideHMS.ChangeSpeed (writes the four fields
-/// directly). ONE method turns them into movement: <c>GetDesiredHorizontalVelocity()</c> (RVA 0x150DA40, evidence M14),
+/// directly). ONE method turns them into movement: <c>GetDesiredHorizontalVelocity()</c> (RVA 0x1536520, evidence M14),
 /// the velocity ApplyInputVelocityChange steers towards (M15). The postfix rescales its RETURN value - multiplier first,
 /// then the cap - for normal movement (a SetSpeed hook would
 /// miss the glide and compound with ConcentrationStatu, M17/M18), and switching off, a level change or death needs no
@@ -38,7 +38,7 @@ internal static class MoveSpeed
     private static long _nextLog, _nextErr;
 
     /// <summary>Bind the postfix: name + EXACT (empty) parameter list on HeroMoveMotor only - the two other classes with
-    /// a GetDesiredHorizontalVelocity (dump.cs:902932 / 994449) are not touched (evidence M3); RVA logged.</summary>
+    /// a GetDesiredHorizontalVelocity (api-27663057:535 / 994449) are not touched (evidence M3); RVA logged.</summary>
     public static void Patch()
     {
         const string name = "HeroMoveMotor.GetDesiredHorizontalVelocity/0";
@@ -127,7 +127,7 @@ internal static class MoveSpeed
         IntPtr p = IntPtr.Zero;
         try
         {
-            var hm = global::CharacterMotionManager.HMMJS;    // static 0xD0 (dump.cs:940248)
+            var hm = global::CharacterMotionManager.HMMJS;    // static 0xD0 (api-27663057:358)
             if (hm != null)
             {
                 p = hm.Pointer;
