@@ -74,6 +74,7 @@ internal static class DpsMeter
     private static readonly long[] _ts = new long[Ring];
     private static readonly long[] _tot = new long[Ring];
     private static int _head, _count;
+    private static long _hudCur = -1, _hudMax = -1;
     private static long _cur, _max;             // published (Volatile)
     private static volatile string _hudText = "DPS 0 · 最高 0";
     private static volatile string _hudTextEn = "DPS 0 · Peak 0";
@@ -215,8 +216,10 @@ internal static class DpsMeter
 
             // counting follows the feature switch only - hiding the HUD must not make the run max miss a peak
             bool on = Settings.Enabled.Value && Settings.StatusHudDps.Value;
-            _active = on;
-            _on = on && _patched;
+            _active = on && _patched;
+            // The run total uses the raw accumulator even with the DPS row hidden.
+            _on = _patched && Plugin.InLevel && (on ||
+                (Settings.Enabled.Value && Settings.StatusHud.Value && Settings.StatusHudTotalDamage.Value));
             float w = Settings.DpsWindow.Value;
             _window = float.IsNaN(w) ? 2f : Math.Clamp(w, 1f, 10f);
             string gate = !_patched ? "unbound" : on ? "on" : "off";
@@ -234,7 +237,7 @@ internal static class DpsMeter
                 Plugin.Heartbeat("DPS_RUN", "reset reason=after-settle scene=" + Plugin.FrameScene() + " epoch=" + Plugin.LevelEpoch);
             }
 
-            if (!_on || !Plugin.InLevel) return;
+            if (!_on) return;
             long now = Environment.TickCount64;
             if (now >= _nextHero)
             {
@@ -388,6 +391,9 @@ internal static class DpsMeter
     {
         cur = DamageCaps.Display(cur);
         max = DamageCaps.Display(max);
+        if (cur == _hudCur && max == _hudMax) return;
+        _hudCur = cur;
+        _hudMax = max;
         _hudText = "DPS " + Cn(cur) + " · 最高 " + Cn(max);
         _hudTextEn = "DPS " + UiLanguage.EnglishNumber(cur) + " · Peak " + UiLanguage.EnglishNumber(max);
     }

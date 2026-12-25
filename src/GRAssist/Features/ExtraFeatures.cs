@@ -30,6 +30,8 @@ internal static class Extra
     // ------------------------------------------------------------------ 1. custom FOV (feasibility 3)
     private static float _origFov = -1f;     // the game's own FOV, captured before our first write
     private static float _lastWrite = -1f;   // what we wrote last frame (to detect the game's own zoom)
+    private static int _fovEpoch = -1;
+    private static IntPtr _fovCamera;
     private static bool _adsLogged;
 
     /// <summary>
@@ -47,6 +49,7 @@ internal static class Extra
     {
         try
         {
+            if (_fovEpoch != Plugin.LevelEpoch) ForgetFov();
             if (!Settings.Enabled.Value || !Settings.FovEnable.Value || !Plugin.InLevel || Dead())
             {
                 string why = !Settings.Enabled.Value ? "master-off"
@@ -59,12 +62,16 @@ internal static class Extra
             Ungate("fov");
             var cam = CameraManager.MainCameraCom;
             if (cam == null) return;
+            var ptr = GameApi.Ptr(cam);
+            if (_fovCamera != ptr) { ForgetFov(); _fovCamera = ptr; }
             float before = cam.fieldOfView;
+            if (!float.IsFinite(before) || before <= 0f || !float.IsFinite(Settings.FovValue.Value))
+            { RevertFov("invalid-view"); return; }
             if (_origFov < 0f) _origFov = before;
 
             // The game's own zoom (ADS / sniper scope) must win: if the game moved the FOV away from our last
             // write, do not fight it this frame - otherwise scoped aiming breaks (feasibility 3, risk note).
-            if (_lastWrite > 0f && Math.Abs(before - _lastWrite) > 5f)
+            if (_lastWrite > 0f && Math.Abs(before - _lastWrite) > 5f && Math.Abs(before - _origFov) > 0.1f)
             {
                 if (!_adsLogged)
                 {
@@ -92,19 +99,35 @@ internal static class Extra
         catch (Exception e) { Plugin.HeartbeatThrottled("FOV_ERR", e.GetType().Name + ": " + e.Message, 5.0); }
     }
 
-    private static void RevertFov(string reason)
+    private static void ForgetFov()
     {
-        if (_origFov < 0f || _lastWrite < 0f) return;
-        try
-        {
-            CameraManager.SetMainCameraComFOV(_origFov);
-            Plugin.Heartbeat("FOV_SET", "reverted to " + _origFov.ToString("F1") + " reason=" + reason);
-        }
-        catch (Exception e) { Plugin.HeartbeatThrottled("FOV_ERR", "revert: " + e.Message, 5.0); }
-        _origFov = -1f; _lastWrite = -1f; _adsLogged = false;
+        _fovEpoch = Plugin.LevelEpoch;
+        _fovCamera = IntPtr.Zero;
+        _origFov = _lastWrite = -1f;
+        _adsLogged = false;
     }
 
-    // ------------------------------------------------------------------ 2. no recoil (feasibility 5)
+    private static void RevertFov(string reason)
+    {
+        if (_origFov < 0f) return;
+        try
+        {
+            if (_fovEpoch == Plugin.LevelEpoch && Plugin.InLevel && _lastWrite > 0f)
+            {
+                var cam = CameraManager.MainCameraCom;
+                if (cam != null && GameApi.Ptr(cam) == _fovCamera && Math.Abs(cam.fieldOfView - _lastWrite) < 0.1f)
+                {
+                    CameraManager.SetMainCameraComFOV(_origFov);
+                    Plugin.Heartbeat("FOV_SET", $"reverted to {_origFov:F1} reason={reason}");
+                }
+            }
+            ForgetFov();
+        }
+        catch (Exception e) { Plugin.HeartbeatThrottled("FOV_ERR", "revert: " + e.Message, 5.0); }
+    }
+
+    // Camera recoil and spread
+    private static IntPtr _recoilCamera;
     private static bool _recoilPatched;          // route A bound?
     private static bool _recoilRouteLogged;
     private static float _origRecoilX = float.NaN, _origRecoilY = float.NaN;
@@ -135,7 +158,7 @@ internal static class Extra
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("recoil"); return true; }   // v0.36.1: pass-through during our direct game call
         try
         {
-            bool on = Settings.Enabled.Value && Eff.NoRecoil;
+            bool on = Plugin.InLevel && Settings.Enabled.Value && Eff.NoRecoil;
             if (!on) { _recoilSkips++; return true; }   // the original runs (the feature is off)
             if (Dead())
             {
@@ -201,44 +224,47 @@ internal static class Extra
     /// </summary>
     private static void TickRecoilState()
     {
-        var t = GameApi.T("CameraCtrl");
-        if (t == null) return;
-        object inst = null;
-        try { inst = GameApi.GetStatic("CameraCtrl", "instance"); } catch { }
-        if (inst == null) return;
-
-        // A scene change recreates the game's camera objects: there is nothing to restore on the old one.
-        if (Plugin.LevelEpoch != _recoilEpoch)
+        bool on = Plugin.InLevel && Settings.Enabled.Value && Eff.NoRecoil && !Dead();
+        if (_recoilEpoch != Plugin.LevelEpoch)
         {
             _recoilEpoch = Plugin.LevelEpoch;
-            _origRecoilX = float.NaN; _origRecoilY = float.NaN;
+            _origRecoilX = _origRecoilY = float.NaN;
+            _recoilCamera = IntPtr.Zero;
             _recoilZeroed = false;
         }
-
-        bool on = Settings.Enabled.Value && Eff.NoRecoil && !Dead();
+        if (!Plugin.InLevel || (!on && !_recoilZeroed)) return;
+        var inst = global::CameraCtrl.instance;
+        if (inst == null) return;
+        var ptr = GameApi.Ptr(inst);
+        if (_recoilCamera != ptr)
+        {
+            _origRecoilX = _origRecoilY = float.NaN;
+            _recoilCamera = ptr;
+            _recoilZeroed = false;
+        }
+        float x = inst.RecoilSpeed_X, y = inst.RecoilSpeed_Y;
         if (on)
         {
-            float x = ToFloat(GameApi.GetInst(inst, "RecoilSpeed_X"));
-            float y = ToFloat(GameApi.GetInst(inst, "RecoilSpeed_Y"));
-            bool wrote = false;
-            if (x != 0f) { if (float.IsNaN(_origRecoilX)) _origRecoilX = x; GameApi.Set(t, "RecoilSpeed_X", 0f, inst); wrote = true; }
-            if (y != 0f) { if (float.IsNaN(_origRecoilY)) _origRecoilY = y; GameApi.Set(t, "RecoilSpeed_Y", 0f, inst); wrote = true; }
-            _recoilZeroed = true;
-            if (wrote)
-                if (Plugin.ShouldLog("RECOIL_OFF", 5.0))
-                    Plugin.Heartbeat("RECOIL_OFF",
-                    "state write speedX=0 speedY=0 (was " + x.ToString("F3") + "/" + y.ToString("F3") + ") prefix=" +
-                    (_recoilPatched ? "bound" : "off") + " hits=" + _recoilHits);
+            if (float.IsFinite(x) && x != 0f)
+            {
+                if (float.IsNaN(_origRecoilX)) _origRecoilX = x;
+                inst.RecoilSpeed_X = 0f;
+                _recoilZeroed = true;
+            }
+            if (float.IsFinite(y) && y != 0f)
+            {
+                if (float.IsNaN(_origRecoilY)) _origRecoilY = y;
+                inst.RecoilSpeed_Y = 0f;
+                _recoilZeroed = true;
+            }
         }
         else if (_recoilZeroed)
         {
-            // v0.14.2 (B): restore only what we still know (a scene change drops the captured originals).
-            if (!float.IsNaN(_origRecoilX)) GameApi.Set(t, "RecoilSpeed_X", _origRecoilX, inst);
-            if (!float.IsNaN(_origRecoilY)) GameApi.Set(t, "RecoilSpeed_Y", _origRecoilY, inst);
+            if (x == 0f && float.IsFinite(_origRecoilX)) inst.RecoilSpeed_X = _origRecoilX;
+            if (y == 0f && float.IsFinite(_origRecoilY)) inst.RecoilSpeed_Y = _origRecoilY;
             _recoilZeroed = false;
-            Plugin.Heartbeat("RECOIL_OFF", "state restored speedX=" + _origRecoilX.ToString("F2") +
-                " speedY=" + _origRecoilY.ToString("F2"));
-            _origRecoilX = float.NaN; _origRecoilY = float.NaN;
+            Plugin.Heartbeat("RECOIL_OFF", $"restored on same camera speedX={inst.RecoilSpeed_X:F2} speedY={inst.RecoilSpeed_Y:F2}");
+            _origRecoilX = _origRecoilY = float.NaN;
         }
     }
 
@@ -409,6 +435,8 @@ internal static class Extra
 
     // ------------------------------------------------------------------ 4. enemy outline (feasibility 1)
     private static readonly Dictionary<int, OCMat> _outlined = new();
+    private static readonly HashSet<int> _outlineKeep = new();
+    private static readonly List<int> _outlineRemove = new();
     private static int _outlineNextSweep;
     private static int _outlineOn, _outlineOff;
     // v0.20.1: deadline for the (expensive) OUTLINE_STATE read-back line - one line per 5 s across all entities,
@@ -503,19 +531,19 @@ internal static class Extra
             if (!Settings.Enabled.Value)
             {
                 RevertOutline("master-off"); RevertFov("master-off");
+                TickRecoilState();
                 // v0.20.0: this early return used to skip TickTps entirely, so turning the MASTER switch off
                 // while third person was active left the camera in third person (the v0.13.0 note claims the
                 // revert runs on master-off - it never did). TickTps sees Settings.Enabled == false and takes
                 // the master-off exit path.
-                TickTps();
+                ThirdPersonView.Tick();
                 if (AnyEnabled()) Gate("all", "master-off");
                 return;
             }
-            if (!_tpsProbed) { _tpsProbed = true; ResolveTpsApi(); }   // v0.11.0: prove the route once, feature or not
             if (!_activeLogged && AnyEnabled()) { _activeLogged = true; LogActive(); }
             TickRecoilState();
             TickOutline();
-            TickTps();
+            ThirdPersonView.Tick();
             TickState();
         }
         catch (Exception e) { Plugin.HeartbeatThrottled("EXTRA_ERR", e.GetType().Name + ": " + e.Message, 5.0); }
@@ -589,6 +617,8 @@ internal static class Extra
         _outlineWidths.Clear();
         _outlineWidthOf.Clear();
         _xrayIds.Clear();
+        _outlineGoneLogged.Clear();
+        _outlineNextSweep = 0;
         if (had)
             Plugin.Heartbeat("OUTLINE", "revert reason=" + reason + " skipped=" + n + " (objects gone)");
     }
@@ -599,23 +629,18 @@ internal static class Extra
         if (!Plugin.InLevel) { Gate("outline", "not-in-level"); RevertOutline("not-in-level"); return; }
         if (Dead()) { Gate("outline", "dead"); RevertOutline("dead"); return; }
         Ungate("outline");
+        if (Time.frameCount < _outlineNextSweep) return;
         var cam = EspFeature.ViewCamera();
         if (cam == null) return;
-
-        if (Time.frameCount < _outlineNextSweep) return;
         _outlineNextSweep = Time.frameCount + 15;   // ~4 Hz at 60 fps
 
         float range = Mathf.Clamp(Settings.OutlineRange.Value, 1f, 300f);
         bool visibleOnly = Settings.OutlineVisibleOnly.Value;
         Color col = Settings.Hex(Settings.ColOutline, new Color(1f, 0.23f, 0.19f));
-        var keep = new HashSet<int>();
+        var keep = _outlineKeep;
+        keep.Clear();
         int missing = 0, reassert = 0;
         Vector3 camPos = cam.transform.position;
-
-        var monsters = NewPlayerManager.GetMonsters();
-        if (monsters != null)
-            for (int i = 0; i < monsters.Count; i++)
-                OutlineOne(monsters[i], cam, camPos, range, visibleOnly, col, keep, ref missing, ref reassert);
 
         var dict = NewPlayerManager.PlayerDict;
         if (dict != null)
@@ -625,17 +650,17 @@ internal static class Extra
         // revert everything we set that is no longer in the current set
         if (_outlined.Count > 0)
         {
-            List<int> drop = null;
-            foreach (var kv in _outlined) if (!keep.Contains(kv.Key)) (drop ??= new List<int>()).Add(kv.Key);
-            if (drop != null)
-                foreach (var id in drop)
-                {
-                    RestoreWidth(id);                              // v0.18.0: the game's own _OutlineWidth first
-                    RevertXray(id, _outlined[id]);                 // v0.19.0: then the see-through state (if we set it)
-                    RevertOutLineEffect(_outlined[id]);            // v0.19.1: liveness-checked (was `?.RevertOutLineEffect()`)
-                    _outlined.Remove(id);
-                    _outlineOff++;
-                }
+            var drop = _outlineRemove;
+            drop.Clear();
+            foreach (var kv in _outlined) if (!keep.Contains(kv.Key)) drop.Add(kv.Key);
+            foreach (var id in drop)
+            {
+                RestoreWidth(id);                              // v0.18.0: the game's own _OutlineWidth first
+                RevertXray(id, _outlined[id]);                 // v0.19.0: then the see-through state (if we set it)
+                RevertOutLineEffect(_outlined[id]);            // v0.19.1: liveness-checked (was `?.RevertOutLineEffect()`)
+                _outlined.Remove(id);
+                _outlineOff++;
+            }
         }
 
         // v0.19.0: 隔墙可见 was switched OFF while the enemies stay outlined - the see-through state lives on the
@@ -649,12 +674,12 @@ internal static class Extra
                 " (隔墙可见 switched off; the see-through state was restored)");
         }
 
-        Plugin.HeartbeatThrottled("OUTLINE",
+        if (Plugin.ShouldLog("OUTLINE", 5.0)) Plugin.Heartbeat("OUTLINE",
             "on=" + _outlined.Count + " off=" + _outlineOff + " reassert=" + reassert + " missing=" + missing +
             " range=" + range.ToString("F0") + "m visibleOnly=" + (visibleOnly ? "1" : "0") +
             " width=" + OutlineWidthApplied.ToString("F3") +
             " color=" + col.r.ToString("F2") + "," + col.g.ToString("F2") + "," + col.b.ToString("F2") +
-            " xray=" + (Settings.OutlineThroughWalls.Value ? "on" : "off"), 5.0);
+            " xray=" + (Settings.OutlineThroughWalls.Value ? "on" : "off"));
     }
 
     private static void OutlineOne(NewPlayerObject o, Camera cam, Vector3 camPos, float range, bool visibleOnly,
@@ -668,14 +693,30 @@ internal static class Extra
         catch { return; }
         int id = 0;
         try { id = o.ObjectID; } catch { }
-        if (id == 0) return;
+        if (id == 0 || keep.Contains(id)) return;
 
         Vector3 pos;
-        try { pos = o.gameTrans.position; } catch { return; }
+        try
+        {
+            var anchor = o.centerPointTrans;
+            if (anchor == null) anchor = o.gameTrans;
+            if (anchor == null) return;
+            pos = anchor.position;
+            if (!Ballistics.Finite(pos)) return;
+        }
+        catch { return; }
         if (Vector3.Distance(camPos, pos) > range) return;
         if (visibleOnly && !OnScreen(cam, pos)) return;
 
         var matCom = MatComOf(o);
+        if (matCom != null && _outlined.TryGetValue(id, out var previous) &&
+            GameApi.Ptr(previous) != GameApi.Ptr(matCom))
+        {
+            // Never restore the previous mesh's width on a replacement with the same id.
+            if (_outlineWidthOf.Remove(id, out int oldCtrl)) _outlineWidths.Remove(oldCtrl);
+            _outlined.Remove(id);
+            _xrayIds.Remove(id);
+        }
         if (matCom == null) { missing++; return; }
         // v0.18.0/v0.20.1: the applied width. v0.20.1 uses the panel's own range (OutlineWidthMin/Max) so the
         // width written to the material is exactly the one the panel slider shows (v0.20.0 clamped to
@@ -1421,491 +1462,7 @@ internal static class Extra
     }
 
     // ------------------------------------------------------------------ 5. third person (feasibility 4)
-    private static bool _tpsEntered, _tpsLogged;
-
-    /// <summary>
-    /// v0.11.0 (feasibility section 4): use the GAME's own third-person switch so the game keeps owning the
-    /// camera - we never build a rig. Enter = HeroCameraManager.ChangeToTpsMode(TpsMode, 0f) (api-27663057:1376);
-    /// leave = HeroCameraManager.ChangeToFpsMode(AnimationCurve) (api-27663057:1375) with a REAL curve - see
-    /// TpsOffAttempt for the v0.20.0 exit rules (a null curve throws; the direct
-    /// `CameraManager.CurCameraMode = FPS` write of v0.12.3 is gone because it wedged the game's own restore).
-    /// Reverted on disable, level change and death, so the game can never be left stuck in TPS.
-    ///
-    /// Camera arbitration: TpsActive is true whenever the GAME is in third person (CameraManager.CurCameraMode
-    /// == CameraMode.TPS, api-27663057:291) or we entered it. PullEngine checks it and writes NOTHING - the view
-    /// in TPS belongs to CameraBoom/Cinemachine, so our rotation write would either be ignored or fight the
-    /// boom. The follow option would need the WEAPON's fire origin (muzzle / OCPreBullet) to avoid the
-    /// third-person parallax error; the muzzle is only reachable through
-    /// CArgBase.CrtArgMuzzleTransform(skill, "muzzle") (api-27663057:4156) with a CSkillBase we cannot obtain
-    /// from here, so the option logs AIM_TPS unsupported reason=no-origin and still writes nothing rather than
-    /// producing wrong pulls.
-    /// </summary>
-    internal static bool TpsActive
-    {
-        get { try { return _tpsEntered || CameraManager.CurCameraMode == CameraMode.TPS; } catch { return _tpsEntered; } }
-    }
-
-    // HeroCameraManager is present in the interop assembly but NOT public there, so it cannot be referenced at
-    // compile time; it is resolved once by reflection from the same assembly CameraManager comes from
-    // (Assembly-CSharp) and invoked through MethodInfo - the documented route, with no direct type dependency.
-    private static Type _tpsType;
-    private static MethodInfo _tpsEnter, _tpsExit;
-    private static bool _tpsResolved, _tpsUnsupportedLogged, _tpsProbed;
-
-    // v0.20.0: the exit is verified and self-correcting, so it needs read-back handles and a second route.
-    // Resolved once in ResolveTpsApi:
-    //   HeroCameraManager.TarCamMode (public static field, CameraMode) - the game's TARGET camera mode.
-    //     NormalCS.Enter() (RVA 0xD33910) re-applies TPS whenever TarCamMode == TPS, so an exit that leaves it
-    //     set is not an exit, and a read-back that ignores it can claim success while the camera stays third
-    //     person. This field is the game-side truth for "is third person still wanted".
-    //   HeroCameraManager.CSObject (public static field, CameraStateBase) - the live camera state object
-    //     (NormalCS); route 2 of the exit and the state read-back go through it.
-    private static FieldInfo _tpsTarModeF, _tpsCsF;
-    private static Type _tpsCsType;
-    private static MethodInfo _tpsCsExit;
-    private static FieldInfo _tpsCsCurF, _tpsCsTarF, _tpsCsChangingF;
-
-    /// <summary>
-    /// v0.20.0: the `changeTime` argument the game's own exit expects. HeroCameraManager.ChangeToFpsMode(
-    /// AnimationCurve) (RVA 0xD1AE60) DEREFERENCES the curve - a null one throws NullReferenceException at
-    /// [0x00000], which is what made v0.11.0-v0.19.x fall through to the harmful direct write - and turns it
-    /// into the float NormalCS.ChangeToFpsMode(float) (RVA 0xD33160) takes: it reads keys[0] and passes one of
-    /// its floats. A change time <= 0 selects the INSTANT branch (isChanging = false, SetFpsState(),
-    /// curCamMode/tarCamMode = 0), so every field of this curve is 0: whichever keyframe field the game reads,
-    /// the change time is 0 and the exit cannot be starved by the re-assert loop. (Its only two callers in the
-    /// game - BoltBehavior.CBehaviorAction.CameraModeChanged RVA 0x8C6C30 and SkillBolt.CActionBase.
-    /// ChangeCameraMode RVA 0x7A0C70 - both pass a real AnimationCurve, never null.)
-    /// </summary>
-    private static AnimationCurve TpsExitCurve()
-    {
-        if (_tpsExitCurve == null) _tpsExitCurve = AnimationCurve.Linear(0f, 0f, 0f, 0f);
-        return _tpsExitCurve;
-    }
-
-    private static AnimationCurve _tpsExitCurve;
-
-    private static void ResolveTpsApi()
-    {
-        if (_tpsResolved) return;
-        _tpsResolved = true;
-        try
-        {
-            var asm = typeof(CameraManager).Assembly;
-            _tpsType = asm.GetType("HeroCameraManager", false);
-            if (_tpsType == null)
-            {
-                // the interop may place game types in a namespace - scan by simple name instead
-                try
-                {
-                    foreach (var t in asm.GetTypes())
-                        if (t.Name == "HeroCameraManager") { _tpsType = t; break; }
-                }
-                catch (Exception e) { Plugin.Heartbeat("TPS", "scan failed: " + e.GetType().Name + ": " + e.Message); }
-            }
-            if (_tpsType == null) { Plugin.Heartbeat("TPS", "unsupported reason=no-type (HeroCameraManager not in " + asm.GetName().Name + ")"); return; }
-            foreach (var m in _tpsType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
-            {
-                var ps = m.GetParameters();
-                if (m.Name == "ChangeToTpsMode" && ps.Length == 2 && ps[1].ParameterType == typeof(float)) _tpsEnter = m;
-                else if (m.Name == "ChangeToFpsMode" && ps.Length == 1) _tpsExit = m;
-            }
-            if (_tpsEnter == null || _tpsExit == null)
-                Plugin.Heartbeat("TPS", "unsupported reason=no-method enter=" + (_tpsEnter != null) + " exit=" + (_tpsExit != null));
-            else
-            {
-                // v0.20.0: the read-back / fallback handles (see the field block above). Both fields are public
-                // statics on a type that is not public in the interop, so they are reached by reflection.
-                _tpsTarModeF = _tpsType.GetField("TarCamMode");
-                _tpsCsF = _tpsType.GetField("CSObject");
-                ResolveTpsStateApi();
-                Plugin.Heartbeat("TPS", "api ok type=HeroCameraManager enter=ChangeToTpsMode(TpsMode,float) " +
-                    "exit=ChangeToFpsMode(curve) source=" + typeof(CameraManager).Assembly.GetName().Name +
-                    " tarCamMode=" + (_tpsTarModeF != null) + " cs=" + (_tpsCsF != null) +
-                    " csExit=" + (_tpsCsExit != null));   // v0.20.0: prove the read-back + route 2 resolved
-            }
-        }
-        catch (Exception e) { Plugin.Heartbeat("TPS", "unsupported reason=reflect " + e.GetType().Name + ": " + e.Message); }
-    }
-
-    public static void TickTps()
-    {
-        try
-        {
-            bool want = Settings.Enabled.Value && Settings.TpsEnable.Value && Plugin.InLevel && !Dead();
-            string reason = !Settings.TpsEnable.Value ? "off"
-                : !Plugin.InLevel ? "not-in-level"
-                : Dead() ? "dead" : "master-off";
-            if (!want)
-            {
-                if (_tpsEntered) { TpsOff(reason, null); return; }
-                // v0.12.3: keep nudging for a few seconds after we left - some game states re-enter TPS.
-                if (_tpsRetryUntil > 0f)
-                {
-                    float now2 = Time.realtimeSinceStartup;
-                    if (now2 > _tpsRetryUntil)
-                    {
-                        _tpsRetryUntil = -1f;
-                        _tpsReenterMode = null;
-                        // v0.20.0: the bounded re-assert gave up. Say so (and never claim success) instead of
-                        // silently reporting the TPS we caused as "game-driven".
-                        if (TpsStillTps())
-                            Plugin.Heartbeat("TPS", "off failed attempts=" + _tpsAttempt + " state=" + TpsStateText() +
-                                " reason=" + reason);
-                        return;
-                    }
-                    // v0.20.0: RE-ASSERT while the game still reports third person, but never while a camera
-                    // transition is in flight (re-issuing ChangeToFpsMode would restart the animation and starve
-                    // it forever). TpsStillTps() counts the game's own TarCamMode, not just our request.
-                    if (TpsStillTps() && !TpsChanging() && now2 >= _tpsNextRetry)
-                    {
-                        _tpsNextRetry = now2 + 0.5f;
-                        TpsOffAttempt(reason);
-                    }
-                    return;
-                }
-                // the game put us in third person by itself (a hero skill): leave it alone, but say so once.
-                if (TpsActive) Gate("tps", "game-driven");
-                return;
-            }
-            Ungate("tps");
-            if (TpsActive)
-            {
-                // v0.20.0: the mode dropdown must ALWAYS have an effect (the user's 关不掉 report included
-                // "switching the dropdown does nothing"). Re-calling the enter with the new mode is a no-op:
-                // NormalCS.ChangeToTpsMode(tpsMode, 0f) (RVA 0xD33450) sets CameraManager.CurTpsMode and then
-                // SetTpsState() (RVA 0xD34070), which early-returns while CameraManager.CurCameraMode is already
-                // TPS. The switch therefore has to be exit+enter: the exit runs SetFpsState() (RVA 0xD33CE0),
-                // which DEACTIVATES the boom GameObject, and the enter's SetTpsState() re-activates it ->
-                // CameraBoom.OnEnable -> UpdateConfig (RVA 0x1E05870), which picks the config whose
-                // CameraBoomConfig.TpsMode == CameraManager.CurTpsMode. Exit first, then enter with the new mode.
-                if (_tpsEntered && Settings.TpsMode.Value != _tpsAppliedMode)
-                {
-                    Plugin.Heartbeat("TPS", "mode change " + _tpsAppliedMode + "->" + Settings.TpsMode.Value +
-                        " route=exit+enter");
-                    TpsOff("mode-change", Settings.TpsMode.Value);
-                }
-                return;
-            }
-            EnterTps(Settings.TpsMode.Value);
-        }
-        catch (Exception e)
-        {
-            _tpsEntered = false;
-            Plugin.HeartbeatThrottled("TPS_ERR", e.GetType().Name + ": " + e.Message, 5.0);
-        }
-    }
-
-    /// <summary>
-    /// v0.20.0: enter third person (also used to re-enter after a mode switch, hence not inline in TickTps).
-    /// HeroCameraManager.ChangeToTpsMode(TpsMode, 0f) (RVA 0xD1B0F0) writes HeroCameraManager.TarCamMode = TPS
-    /// and then NormalCS.ChangeToTpsMode(mode, 0) - which is where CameraManager.CurTpsMode is set (RVA
-    /// 0x129FEF0) before the state is built, so the mode is applied by the game, not by us.
-    /// </summary>
-    private static void EnterTps(string mode)
-    {
-        ResolveTpsApi();
-        if (_tpsEnter == null)
-        {
-            if (!_tpsUnsupportedLogged)
-            {
-                _tpsUnsupportedLogged = true;
-                Plugin.Heartbeat("TPS", "skip reason=no-api (the game's TPS entry point is unavailable)");
-            }
-            return;
-        }
-        GameApi.InvokeGuarded(_tpsEnter, null, new object[] { ParseTpsMode(mode), 0f });
-        _tpsEntered = true;
-        _tpsAppliedMode = mode;   // v0.20.0: what the dropdown currently has applied (drives the mode change)
-        if (!_tpsLogged)
-        {
-            _tpsLogged = true;
-            Plugin.Heartbeat("TPS", "on mode=" + mode + " route=HeroCameraManager.ChangeToTpsMode(float) curCamMode=" +
-                CurCamMode() + " curTpsMode=" + CurTpsMode() + " tarCamMode=" + TarCamModeText());
-        }
-    }
-
-    private static float _tpsRetryUntil = -1f, _tpsNextRetry;
-    private static int _tpsAttempt;
-    private static string _tpsAppliedMode;    // v0.20.0
-    private static string _tpsReenterMode;    // v0.20.0: non-null = this exit is a mode switch, re-enter after it
-
-    /// <summary>
-    /// v0.20.0: start (or re-start) the exit. <paramref name="reenterMode"/> is non-null when the user changed
-    /// the mode dropdown while third person was active - then this exit is followed by a re-enter with the new
-    /// mode (see TickTps for why the switch cannot be an enter alone).
-    /// </summary>
-    private static void TpsOff(string reason, string reenterMode)
-    {
-        _tpsEntered = false;
-        _tpsLogged = false;
-        _tpsAttempt = 0;
-        _tpsReenterMode = reenterMode;
-        _tpsRetryUntil = Time.realtimeSinceStartup + 4f;   // keep nudging for a few seconds
-        // v0.20.0: with no level loaded the game's camera code must not be invoked at all (see TpsOffNoLevel).
-        // The reason string cannot carry that decision (it is "off" whenever the feature is switched off, even
-        // out of level), so the level is checked here and in TpsOffAttempt.
-        if (!Plugin.InLevel) { TpsOffNoLevel(reason); return; }
-        TpsOffAttempt(reason);
-    }
-
-    /// <summary>
-    /// v0.20.0: the level is gone, so the camera rig we entered third person in is being torn down with it - and
-    /// no game camera method may be invoked while no level is loaded: SetFpsState() (RVA 0xD33CE0) calls into the
-    /// scene's GameObjects/Behaviours (SetActive, Behaviour.enabled, SetParent, ScriptEventManager), and a
-    /// native call on a destroyed Unity object is an UNCATCHABLE process failure, not a managed exception (the
-    /// crash-audit's class #1, see DropOutlineCaches). This is what the game itself does on a level transition:
-    /// HeroCameraManager.ClearHero (RVA 0xD1B750, from HeroCtrlMgr.ClearHero) resets the FIELDS - TarCamMode = 0,
-    /// CameraManager._curCamMode = 0, CSObject.Clear() - and never calls ChangeToFpsMode. Clearing TarCamMode is
-    /// the part that matters here: it is what keeps the NEXT level in first person, because NormalCS.Enter
-    /// (RVA 0xD33910) re-enters third person only while TarCamMode is TPS.
-    /// </summary>
-    private static void TpsOffNoLevel(string reason)
-    {
-        ResolveTpsApi();
-        _tpsEntered = false;
-        _tpsLogged = false;
-        _tpsReenterMode = null;
-        _tpsRetryUntil = -1f;
-        string err = null;
-        try
-        {
-            if (_tpsTarModeF != null) _tpsTarModeF.SetValue(null, CameraMode.FPS);
-        }
-        catch (Exception e) { err = Describe(e); }
-        Plugin.Heartbeat("TPS", "off route=field-reset(no-level) ok=" + (TarCamModeIsTps() ? 0 : 1) +
-            " state=" + TpsStateText() + " reason=" + reason + (err != null ? " err=" + err : ""));
-    }
-
-    /// <summary>
-    /// v0.20.0: leave third person FOR REAL, with verification, re-asserting while the game still reports TPS.
-    /// The game's own route is FIRST and the state is read back after every attempt (the read-back is the
-    /// acceptance evidence: `ok=`/`state=`). Two routes, in this documented order:
-    ///   1. HeroCameraManager.ChangeToFpsMode(TpsExitCurve()) - the game's own exit (RVA 0xD1AE60; its only two
-    ///      callers, RVA 0x8C6C30 and RVA 0x7A0C70, both pass a real AnimationCurve). It writes
-    ///      HeroCameraManager.TarCamMode = FPS and then NormalCS.ChangeToFpsMode(0) (RVA 0xD33160) ->
-    ///      SetFpsState() (RVA 0xD33CE0), which re-enables the main + weapon camera, disables the boom
-    ///      GameObject, re-parents the hero camera effect root and sets CameraManager.CurCameraMode = FPS.
-    ///      A NULL curve throws NullReferenceException inside the method (RVA 0xD1AE60: `if (param_1 == 0)
-    ///      throw`) - the v0.11.0-v0.19.x bug.
-    ///   2. NormalCS.ChangeToFpsMode(0f) on HeroCameraManager.CSObject + HeroCameraManager.TarCamMode = FPS -
-    ///      the same body reached without the AnimationCurve argument (covers a throw on route 1 and a state
-    ///      object whose StateName is not the "Normal" literal ChangeToFpsMode gates on).
-    /// REMOVED on purpose (v0.12.3 route 2/3): `CameraManager.CurCameraMode = CameraMode.FPS` and
-    /// `ClearTpsCamera()`. SetFpsState() EARLY-RETURNS while CameraManager.CurCameraMode is already FPS, so the
-    /// direct write turned the game's own restore into a permanent no-op - the camera stayed third person while
-    /// the read-back said FPS. That is exactly the reported 关不掉 (and why the dropdown could not recover it):
-    /// NEVER write CurCameraMode directly. ClearTpsCamera() only nulls CameraManager._tpsCamera/_tpsCameraCom
-    /// and leaves the state machine in TPS, so it is not an exit either.
-    /// </summary>
-    private static void TpsOffAttempt(string reason)
-    {
-        // v0.20.0: the re-assert loop can outlive the level (a scene unload in the middle of the exit window) -
-        // the game's camera code is never invoked then; the field reset ends the exit instead.
-        if (!Plugin.InLevel) { TpsOffNoLevel(reason); return; }
-        ResolveTpsApi();
-        _tpsAttempt++;
-        string route;
-        string err = null;
-        try
-        {
-            if (_tpsExit == null)
-            {
-                route = "CSObject.ChangeToFpsMode";
-                ExitViaStateObject();
-            }
-            else if (_tpsAttempt == 1)
-            {
-                route = "ChangeToFpsMode";
-                GameApi.InvokeGuarded(_tpsExit, null, new object[] { TpsExitCurve() });
-            }
-            else
-            {
-                // v0.20.0: keep re-trying the game's own route, and add the state-object route on top of it.
-                route = "ChangeToFpsMode+CSObject";
-                try { GameApi.InvokeGuarded(_tpsExit, null, new object[] { TpsExitCurve() }); }
-                catch (Exception e1) { err = Describe(e1); }
-                ExitViaStateObject();
-            }
-        }
-        catch (Exception e)
-        {
-            route = "attempt" + _tpsAttempt;
-            err = err == null ? Describe(e) : err + " | " + Describe(e);
-        }
-        bool still = TpsStillTps();
-        Plugin.Heartbeat("TPS", "off route=" + route + " ok=" + (still ? 0 : 1) + " state=" + TpsStateText() +
-            " attempt=" + _tpsAttempt + " reason=" + reason + (err != null ? " err=" + err : ""));
-        if (!still)
-        {
-            _tpsRetryUntil = -1f;
-            string reenter = _tpsReenterMode;
-            _tpsReenterMode = null;
-            if (reenter != null) EnterTps(reenter);   // v0.20.0: mode switch = exit, then enter with the new mode
-        }
-    }
-
-    /// <summary>v0.20.0 route 2: the two writes HeroCameraManager.ChangeToFpsMode makes, reached through the
-    /// state object itself - NormalCS.ChangeToFpsMode(0f) (the float overload, no AnimationCurve) plus the
-    /// game's own target-mode field.</summary>
-    private static void ExitViaStateObject()
-    {
-        try
-        {
-            if (_tpsTarModeF != null) _tpsTarModeF.SetValue(null, CameraMode.FPS);
-        }
-        catch (Exception e) { Plugin.HeartbeatThrottled("TPS_ERR", "tarCamMode: " + Describe(e), 5.0); }
-        var cs = TpsStateObject();
-        if (cs == null || _tpsCsExit == null)
-            throw new InvalidOperationException("no state object cs=" + (cs != null) + " exit=" + (_tpsCsExit != null));
-        if (_tpsCsType != null && !_tpsCsType.IsInstanceOfType(cs))
-            throw new InvalidOperationException("state object is " + cs.GetType().Name + ", not NormalCS");
-        GameApi.InvokeGuarded(_tpsCsExit, cs, new object[] { 0f });
-    }
-
-    /// <summary>v0.20.0: HeroCameraName.NormalCS - the camera state object behind HeroCameraManager.CSObject.
-    /// Its type is not public in the interop, so it is found by simple name in the same assembly (the existing
-    /// scan pattern of this file). The private fields are the state machine's own truth and drive the read-back:
-    /// curCamMode(0x34)/tarCamMode(0x38) are what NormalCS.Update animates and isChanging(0x30) says whether a
-    /// transition is in flight.</summary>
-    private static void ResolveTpsStateApi()
-    {
-        try
-        {
-            var asm = typeof(CameraManager).Assembly;
-            _tpsCsType = asm.GetType("HeroCameraName.NormalCS", false);
-            if (_tpsCsType == null)
-            {
-                try
-                {
-                    foreach (var t in asm.GetTypes())
-                        if (t.Name == "NormalCS") { _tpsCsType = t; break; }
-                }
-                catch (Exception e) { Plugin.Heartbeat("TPS", "state scan failed: " + Describe(e)); }
-            }
-            if (_tpsCsType == null) return;
-            _tpsCsExit = _tpsCsType.GetMethod("ChangeToFpsMode", BindingFlags.Public | BindingFlags.Instance,
-                null, new[] { typeof(float) }, null);
-            const BindingFlags F = BindingFlags.NonPublic | BindingFlags.Instance;
-            _tpsCsCurF = _tpsCsType.GetField("curCamMode", F);
-            _tpsCsTarF = _tpsCsType.GetField("tarCamMode", F);
-            _tpsCsChangingF = _tpsCsType.GetField("isChanging", F);
-        }
-        catch (Exception e) { Plugin.Heartbeat("TPS", "state api failed: " + Describe(e)); }
-    }
-
-    private static object TpsStateObject()
-    {
-        try { return _tpsCsF == null ? null : _tpsCsF.GetValue(null); } catch { return null; }
-    }
-
-    /// <summary>v0.20.0: the game's TARGET camera mode (HeroCameraManager.TarCamMode). NormalCS.Enter()
-    /// re-applies third person whenever this is TPS, so a real exit has to clear it. "?" = not readable.</summary>
-    private static string TarCamModeText()
-    {
-        try
-        {
-            var v = _tpsTarModeF == null ? null : _tpsTarModeF.GetValue(null);
-            return v == null ? "?" : v.ToString();
-        }
-        catch { return "?"; }
-    }
-
-    private static bool TarCamModeIsTps()
-    {
-        try
-        {
-            var v = _tpsTarModeF == null ? null : _tpsTarModeF.GetValue(null);
-            return v != null && Convert.ToInt32(v) == (int)CameraMode.TPS;
-        }
-        catch { return false; }
-    }
-
-    /// <summary>v0.20.0: is the game still in (or on its way into) third person? Our own flag counts (the enter
-    /// was accepted), CameraManager.CurCameraMode counts, and so does the game's own TarCamMode - the flag that
-    /// makes the next NormalCS.Enter() re-enter third person.</summary>
-    private static bool TpsStillTps()
-    {
-        if (TpsActive) return true;
-        return TarCamModeIsTps();
-    }
-
-    /// <summary>v0.20.0: true while the game animates a camera transition (NormalCS.isChanging). The re-assert
-    /// is skipped then: re-issuing ChangeToFpsMode restarts the animation and would starve it forever.</summary>
-    private static bool TpsChanging()
-    {
-        try
-        {
-            var cs = TpsStateObject();
-            if (cs == null || _tpsCsChangingF == null) return false;
-            return Convert.ToBoolean(_tpsCsChangingF.GetValue(cs));
-        }
-        catch { return false; }
-    }
-
-    /// <summary>v0.20.0: the exit's read-back. cur/tar are CameraManager.CurCameraMode and the game's
-    /// HeroCameraManager.TarCamMode; cs is the state object's own curCamMode/tarCamMode and chg its isChanging
-    /// (both dropped when unreadable).</summary>
-    private static string TpsStateText()
-    {
-        string s = "cur=" + CurCamMode() + " tar=" + TarCamModeText();
-        try
-        {
-            var cs = TpsStateObject();
-            if (cs != null && _tpsCsCurF != null)
-            {
-                s += " cs=" + _tpsCsCurF.GetValue(cs) + "/" + (_tpsCsTarF == null ? "?" : _tpsCsTarF.GetValue(cs));
-                if (_tpsCsChangingF != null)
-                {
-                    var c = _tpsCsChangingF.GetValue(cs);
-                    s += " chg=" + (c == null ? "?" : (Convert.ToBoolean(c) ? "1" : "0"));
-                }
-            }
-        }
-        catch { }
-        return s;
-    }
-
-    /// <summary>v0.20.0: one-line exception text (the inner exception is what TargetInvocationException hides).</summary>
-    private static string Describe(Exception e)
-    {
-        return e.GetType().Name + ": " + (e.InnerException != null ? e.InnerException.Message : e.Message);
-    }
-
-    /// <summary>v0.12.3: the panel's read-only TPS truth line (Chinese only).</summary>
-    internal static string TpsStatusText
-    {
-        get
-        {
-            try
-            {
-                bool tps = TpsActive;
-                return "状态=" + (tps ? "第三人称" : "第一人称") + " 来源=" + (tps ? (_tpsEntered ? "本插件" : "游戏") : "无");
-            }
-            catch { return "?"; }
-        }
-    }
-
-    private static string CurCamMode()
-    {
-        try { return CameraManager.CurCameraMode.ToString(); } catch { return "?"; }
-    }
-
-    private static string CurTpsMode()
-    {
-        try { return CameraManager.CurTpsMode.ToString(); } catch { return "?"; }
-    }
-
-    /// <summary>The TpsMode enum from the dump (api-27663057:4981): FREE = 0, FIXED = 1, LION_FREE = 2, WIN_GOD = 3.</summary>
-    private static TpsMode ParseTpsMode(string s)
-    {
-        switch ((s ?? "FREE").Trim().ToUpperInvariant())
-        {
-            case "FIXED": return TpsMode.FIXED;
-            case "LION_FREE": return TpsMode.LION_FREE;
-            case "WIN_GOD": return TpsMode.WIN_GOD;
-            default: return TpsMode.FREE;
-        }
-    }
+    internal static bool TpsActive => ThirdPersonView.Active;
 
     // ------------------------------------------------------------------ 6b. FPS path (v0.28.0)
     // The TPS hook above is inert in first person: `ThirdPersonCamera.Apply` is not called at all there, which is
@@ -2471,8 +2028,5 @@ internal static class Extra
     /// <summary>v0.10.0: exposed for the skeleton collect (same rule: revert while the hero is dead).</summary>
     internal static bool HeroDead => Dead();
 
-    private static float ToFloat(object o)
-    {
-        try { return o == null ? 0f : Convert.ToSingle(o); } catch { return 0f; }
-    }
+
 }

@@ -53,6 +53,7 @@ internal sealed class PullEngine
         /// <summary>v0.34.0: the weak spot may be chosen at any angle (the redirect / steering consumers carry the
         /// shot there); the pull-only rule keeps the old 8 deg reachability test.</summary>
         public bool WeakAnyAngle;
+        public bool Instant;
         public float MaxRange;
         public bool RequireVisibleRay;
         /// <summary>v0.33.0 (perf): the free-text tail of the PRESS/CAP log lines, built ONLY when one of those lines
@@ -76,6 +77,7 @@ internal sealed class PullEngine
     }
 
     private bool _active;
+    private bool _instant, _curWeak, _bestWeak;
     private int _targetId = -1;
     private float _targetDist;
     private Vector3 _targetPoint;
@@ -151,7 +153,7 @@ internal sealed class PullEngine
     private string _nearestKind, _nearestSrc;
     // v0.34.1 (perf): the hero transform (re-read once a second) and the PlayerDict enemy cache (walked every 0.25 s).
     private float _heroTransNext;
-    private readonly List<NewPlayerObject> _dictEnemyCache = new();
+    private readonly List<int> _dictEnemyCache = new();
     private float _dictCacheNext;
     private bool _dictArena;
     private int _dictCacheEpoch = -1;
@@ -187,7 +189,9 @@ internal sealed class PullEngine
         public float Next;
         public bool Visible;
         public string Block;
-        public IntPtr CrystalPtr;  // a reused object id cannot reuse a prior node's visibility
+        public IntPtr ObjectPtr;
+        public Vector3 Eye;
+        public bool Crystal, Strict;
     }
     private readonly Dictionary<int, LosEntry> _losCache = new();
     private int _losCacheEpoch = -1;
@@ -206,7 +210,7 @@ internal sealed class PullEngine
         public ZhuLongTargets.Kind Objective;
     }
     private readonly List<Cand> _pool = new();
-    private Vector3 _acqEye, _acqFwd;
+    private Vector3 _acqEye, _acqFwd, _checkedPoint;
 
     private static int _rays, _ovl;            // REAL Physics calls this tick (RaycastAll / OverlapSphere)
     private int _losBudgetUsed, _losCacheHit, _gateLosBudget;
@@ -225,7 +229,8 @@ internal sealed class PullEngine
     // The v0.13.3 weak-centre and v0.13.4 head-bone caches are gone with the head route (evidence §3.3).
     private struct PickEntry
     {
-        public IntPtr ColPtr;      // the collider picked
+        public IntPtr ColPtr, ObjectPtr;
+        public Vector3 Eye;      // the collider picked
         public Collider Col;
         public string Kind;
         public float Next;
@@ -321,7 +326,7 @@ internal sealed class PullEngine
     private float _speedNext;
     private float _speedCache;
     private string _speedRoute = "-";
-    private int _speedSid = -1;
+    private int _speedSid = -1, _speedEpoch = -1, _speedItem;
 
     // v0.5.1 single-writer state. v0.34.0: `_lastWriteFrame` makes it REAL - three LateUpdate postfixes call
     // LateApply and each used to push the same delta again (AIM_PULL writes/frame=2, evidence §5).
@@ -387,6 +392,13 @@ internal sealed class PullEngine
             }
 
             if (!_active) Start(cfg);
+            if (_instant != cfg.Instant)
+            {
+                _instant = cfg.Instant;
+                _losCache.Clear();
+                _picks.Clear();
+                _nextFullSelect = 0;
+            }
             _engaged = cfg.InputHeld;
             // v0.34.1 (perf, user report "有掉帧情况" on v0.34.0): the FULL selection (every candidate, LOS, weak/head
             // resolution) runs every frame only while the PULL is engaged - exactly the v0.33.x cost. When only the
@@ -414,6 +426,7 @@ internal sealed class PullEngine
         catch (Exception e)
         {
             try { _tickSw.Stop(); } catch { }
+            ClearSelection();
             if (++_failLog % 60 == 1) Plugin.Heartbeat(cfg.Tag + "_ERR", e.GetType().Name + ": " + e.Message);
         }
     }
@@ -447,6 +460,7 @@ internal sealed class PullEngine
     private void Start(Cfg cfg)
     {
         _active = true;
+        _nextFullSelect = 0;
         _lastCap = -1f;
         Plugin.Heartbeat(cfg.Tag + "_PRESS",
             $"selection engaged pull={(cfg.InputHeld ? 1 : 0)} cap={cfg.CapDegPerSec:F1}deg/s cone={cfg.ConeDegrees:F0}deg " +
@@ -457,16 +471,34 @@ internal sealed class PullEngine
     {
         _active = false;
         _engaged = false;
-        _tickApplied = false;
-        _targetId = -1;
-        _hasPoint = false;
-        _targetObj = null;
-        _targetAnchor = default;
-        _src = "-";
+        ClearSelection();
+        Plugin.Heartbeat(cfg.Tag + "_RELEASE", "selection stopped; no game state was modified");
+    }
+
+    private void ClearSelection()
+    {
+        _tickApplied = _hasPoint = _pendValid = _heroPosOk = false;
+        _targetId = _trackId = _genId = _stateFrame = _pendingFrame = _vpId = -1;
+        _targetObj = _best = _cur = null;
+        _targetAnchor = _bestAnchor = _curAnchor = default;
+        _targetRoot = _heroTrans = null;
+        _heroId = 0;
+        _aimDir = _targetPoint = _checkedPoint = default;
+        _vpVel = _targetDist = _targetAngle = 0;
+        _prevStateTime = -1f;
+        _targetVisible = _losClear = false;
+        _targetObjective = ZhuLongTargets.Kind.None;
+        _src = _pointKind = "-";
         _sol.Clear();
         _track.Reset();
-        _trackId = -1;
-        Plugin.Heartbeat(cfg.Tag + "_RELEASE", "selection stopped; no game state was modified");
+        _nextFullSelect = _heroTransNext = _dictCacheNext = _speedNext = 0;
+        _pool.Clear();
+        _seen.Clear();
+        _dictEnemyCache.Clear();
+        _ufoLive.Clear();
+        _ufoLiveNext.Clear();
+        _picks.Clear();
+        _losCache.Clear();
     }
 
     private void ResetGates()
@@ -492,6 +524,7 @@ internal sealed class PullEngine
         _hasPoint = false;
         _bestScore = float.MaxValue;
         _bestObjective = _curObjective = ZhuLongTargets.Kind.None;
+        _curWeak = _bestWeak = false;
         _bestAngle = 0f;
         _bestVisible = true;
         _cur = null;
@@ -528,7 +561,7 @@ internal sealed class PullEngine
         _acqEye = eye; _acqFwd = fwd;
         float nowA = Time.realtimeSinceStartup;
         // v0.34.1 (perf): two reflection reads per tick -> once a second (and immediately when the cached proxy died).
-        if (nowA >= _heroTransNext || (!ReferenceEquals(_heroTrans, null) && !GameApi.Alive(_heroTrans)))
+        if (nowA >= _heroTransNext || !GameApi.Alive(_heroTrans))
         {
             _heroTransNext = nowA + 1f;
             try
@@ -600,32 +633,31 @@ internal sealed class PullEngine
                     if (o == null) continue;
                     if (EspTables.Classify((int)o.FightType) != EspCategory.Enemy &&
                         !(arena && ZhuLongTargets.Shape(o.Shape))) continue;
-                    _dictEnemyCache.Add(o);
+                    _dictEnemyCache.Add(kv.Key);
                 }
             }
             for (int i = 0; i < _dictEnemyCache.Count; i++)
             {
-                var o = _dictEnemyCache[i];
-                int oid;
+                int oid = _dictEnemyCache[i];
+                if (_seen.Contains(oid)) { _dedup++; continue; }
+                NewPlayerObject o;
                 try
                 {
-                    if (!GameApi.Alive(o)) continue;
-                    oid = o.ObjectID;
+                    // The list caches ids only. Never invoke a stale proxy after removal or id reuse.
+                    if (!dict.TryGetValue(oid, out o) || !GameApi.Alive(o) || o.ObjectID != oid) continue;
                     if (arena)
                     {
-                        // The previous quarter-second snapshot may still hold a removed node.
-                        if (!dict.TryGetValue(oid, out o) || !GameApi.Alive(o) || ZhuLongTargets.IsPillar(o)) continue;
+                        if (ZhuLongTargets.IsPillar(o)) continue;
                         if (ZhuLongTargets.Shape(o.Shape))
                         {
                             ConsiderCrystal(o, cfg, eye, fwd, nowA);
                             continue;
                         }
-                        if (EspTables.Classify((int)o.FightType) != EspCategory.Enemy) continue;
                     }
-                    else if (!dict.ContainsKey(oid)) continue;
+                    if (EspTables.Classify((int)o.FightType) != EspCategory.Enemy) continue;
                 }
                 catch { continue; }
-                if (!_seen.Add(oid)) { _dedup++; continue; }
+                _seen.Add(oid);
                 _dictEnemies++;
                 Consider(o, "playerDict", cfg, eye, fwd);
             }
@@ -681,10 +713,12 @@ internal sealed class PullEngine
         bool cVis = useCur ? _curVisible : _bestVisible;
         float cScore = useCur ? _curScore : _bestScore;
 
-        bool switched = chosen.ObjectID != _targetId ||
-            (arena && GameApi.Ptr(chosen) != _sol.ObjPtr);
+        bool switched = chosen.ObjectID != _targetId || GameApi.Ptr(chosen) != _sol.ObjPtr;
         if (switched)
         {
+            _aimDir = default;
+            _vpId = -1;
+            _pendValid = false;
             _targetId = chosen.ObjectID;
             float now2 = Time.realtimeSinceStartup;
             if (now2 - _targetLastLog >= 0.5f)
@@ -711,7 +745,7 @@ internal sealed class PullEngine
         _src = cSrc;
         _targetObjective = useCur ? _curObjective : _bestObjective;
         _targetDist = cDist;
-        _targetPoint = cPoint;
+        _targetPoint = _checkedPoint = cPoint;
         _targetAnchor = cAnchor;
         _pointKind = cKind;
         _targetAngle = cAngle;
@@ -729,7 +763,7 @@ internal sealed class PullEngine
         // (evidence note §2.6). The duplicate work when Aim/RequireVisibleRay is on is one extra strict
         // check per frame (3 rays + 1 overlap) on the single chosen entity.
         _targetRoot = chosen.gameTrans;
-        _losClear = _targetObjective == ZhuLongTargets.Kind.None;
+        _losClear = _targetObjective == ZhuLongTargets.Kind.None && !cfg.Instant && !Eff.FireVisible;
         _losBlock = null;
         try
         {
@@ -747,7 +781,7 @@ internal sealed class PullEngine
                     // policy for an unreadable ray (v0.19.0, so 仅可见 never makes the pull useless), but a shot
                     // must never be fired on a verdict nobody could compute: an exception in the LOS gate or a
                     // Physics failure (losUnreadable) now counts as "blocked" for the trigger.
-                    if (Eff.FireVisible || _targetObjective != ZhuLongTargets.Kind.None)
+                    if (Eff.FireVisible || cfg.Instant || _targetObjective != ZhuLongTargets.Kind.None)
                     {
                         bool unsure = _losGateErr || _losUnreadable;
                         _losClear = los && !unsure;
@@ -760,7 +794,7 @@ internal sealed class PullEngine
         catch
         {
             // v0.32.0 (review #8): fail CLOSED for the trigger (was _losClear = true, i.e. fire through walls).
-            _losClear = _targetObjective == ZhuLongTargets.Kind.None && !Eff.FireVisible;
+            _losClear = _targetObjective == ZhuLongTargets.Kind.None && !cfg.Instant && !Eff.FireVisible;
             _losBlock = "los-error";
         }
         if (_targetObjective != ZhuLongTargets.Kind.None && !_losClear)
@@ -830,8 +864,11 @@ internal sealed class PullEngine
         try { s.Predict = Eff.Predict; } catch { s.Predict = false; }
         try { s.LeadMs = Mathf.Clamp(Settings.AimLeadMs.Value, 0f, 500f); } catch { s.LeadMs = 0f; }
         try { s.MaxLeadDeg = Mathf.Max(0f, Settings.AimMaxLeadDeg.Value); } catch { s.MaxLeadDeg = 0f; }
-        if (now >= _speedNext)
+        int activeItem = BulletSpeed.CurrentWeaponId();
+        if (now >= _speedNext || _speedEpoch != Plugin.LevelEpoch || _speedItem != activeItem)
         {
+            _speedItem = activeItem;
+            _speedEpoch = Plugin.LevelEpoch;
             _speedNext = now + 0.25f;
             _speedCache = BulletSpeed.Resolve(out _speedRoute, out _speedSid, out _leadItem, out _, out _, out _);
             _leadSid = _speedSid;
@@ -859,7 +896,11 @@ internal sealed class PullEngine
         var o = _targetObj;
         try
         {
-            if (!GameApi.Alive(o) || GameApi.Ptr(o) != _sol.ObjPtr) return false;
+            var dict = NewPlayerManager.PlayerDict;
+            if (!_sol.Valid || _sol.Epoch != Plugin.LevelEpoch || _sol.ObjPtr == IntPtr.Zero ||
+                dict == null || !dict.TryGetValue(_targetId, out var current) ||
+                GameApi.Ptr(current) != _sol.ObjPtr || !GameApi.Alive(o) || GameApi.Ptr(o) != _sol.ObjPtr ||
+                o.ObjectID != _targetId) return false;
             if (_targetObjective != ZhuLongTargets.Kind.None &&
                 (!ZhuLongTargets.Matches(o, _targetObjective) || _targetAnchor.T == null ||
                  !_targetAnchor.T.gameObject.activeInHierarchy)) return false;
@@ -872,9 +913,12 @@ internal sealed class PullEngine
         var cam = CameraTransform();
         if (cam == null) return false;
         Vector3 eye = cam.position, fwd = cam.forward;
+        if ((cfg.RequireVisibleRay || Eff.FireVisible || _targetObjective != ZhuLongTargets.Kind.None) &&
+            (Vector3.Distance(eye, _acqEye) > LosSamePoint || Vector3.Distance(p, _checkedPoint) > LosSamePoint))
+            return false;
         Vector3 to = p - eye;
         float d = to.magnitude;
-        if (d > cfg.MaxRange) return false;
+        if (!float.IsFinite(d) || !float.IsFinite(cfg.MaxRange) || d > cfg.MaxRange) return false;
         float ang = d > 0.01f ? Vector3.Angle(fwd, to) : 0f;
         bool allRound = cfg.SelectAll || cfg.ConeDegrees >= 180f;
         if (!allRound && ang > cfg.ConeDegrees) return false;
@@ -915,7 +959,7 @@ internal sealed class PullEngine
     }
 
     private bool KeepCurrentClass() =>
-        _cur != null && _curScore >= 0f && _curObjective == _bestObjective;
+        _cur != null && _curScore >= 0f && _curObjective == _bestObjective && _curWeak == _bestWeak;
 
     private void GatherCrystals(Cfg cfg, Vector3 eye, Vector3 fwd, float now)
     {
@@ -967,7 +1011,7 @@ internal sealed class PullEngine
         { _crystals.Skip("aim"); return; }
         var delta = point - eye;
         float distance = delta.magnitude;
-        if (!float.IsFinite(distance) || distance < 0.01f || distance > cfg.MaxRange)
+        if (!float.IsFinite(distance) || !float.IsFinite(cfg.MaxRange) || distance < 0.01f || distance > cfg.MaxRange)
         { _crystals.Skip("range"); return; }
         float angle = Vector3.Angle(fwd, delta);
         if (!float.IsFinite(angle) || (!cfg.SelectAll && angle > cfg.ConeDegrees))
@@ -1189,7 +1233,7 @@ internal sealed class PullEngine
         // ResolveCandidates, nearest first. `range`/`cone` rejections never spend a ray.
         bool allRound = cfg.SelectAll || cfg.ConeDegrees >= 180f;
         string cheap = null;
-        if (d > cfg.MaxRange) cheap = "range";
+        if (!float.IsFinite(d) || !float.IsFinite(ang) || !float.IsFinite(cfg.MaxRange) || d > cfg.MaxRange) cheap = "range";
         else if (!allRound && ang > cfg.ConeDegrees) cheap = "cone";
         _pool.Add(new Cand { O = o, Src = src, P = p2, A = anchor, Kind = kind, D = d, Ang = ang, CheapFail = cheap });
     }
@@ -1284,16 +1328,22 @@ internal sealed class PullEngine
             // (Aim/Priority=Crosshair) or the distance to the hero (Aim/Priority=Distance).
             float score = string.Equals(cfg.Priority, "Distance", StringComparison.OrdinalIgnoreCase) ? c.D : c.Ang;
 
+            bool weak = cfg.Instant && c.Objective == ZhuLongTargets.Kind.None && c.Kind == "weak";
             if (c.O.ObjectID == _targetId)
             {
+                _curWeak = weak;
                 _cur = c.O; _curScore = score; _curFail = null;
                 _curObjective = c.Objective;
                 _curDist = c.D; _curPoint = c.P; _curAnchor = c.A; _curKind = c.Kind; _curSrc = c.Src;
                 _curAngle = c.Ang; _curVisible = visible;
             }
 
-            if (c.Objective > _bestObjective || (c.Objective == _bestObjective && score < _bestScore))
+            // Only instant mode gives a confirmed weak spot priority over a body.
+            // The encounter objective stays ahead of both.
+            if (c.Objective > _bestObjective || (c.Objective == _bestObjective &&
+                (weak != _bestWeak ? weak : score < _bestScore)))
             {
+                _bestWeak = weak;
                 _bestObjective = c.Objective;
                 _best = c.O; _bestDist = c.D; _bestPoint = c.P; _bestAnchor = c.A; _bestKind = c.Kind; _bestKindSrc = c.Src;
                 _bestScore = score; _bestAngle = c.Ang; _bestVisible = visible;
@@ -1303,8 +1353,8 @@ internal sealed class PullEngine
 
     /// <summary>
     /// v0.30.0 (perf) — the ONE strict-LOS entry point. `Aim/RequireVisibleRay` still means "the ray is cast";
-    /// what changes is WHEN: a verdict for the same entity is reused for 120 ms (keyed by ObjectID, and only
-    /// while the point is within <see cref="LosSamePoint"/> of the cached one), and at most
+    /// a verdict can be reused for up to 120 ms on the same native entity, sample mode and both
+    /// endpoints within <see cref="LosSamePoint"/> of the original segment. At most
     /// <see cref="LosBudget"/> REAL checks are made per tick. `force` = bypass cache AND budget: the chosen
     /// target's per-tick check in <see cref="Acquire"/> uses it, because that verdict feeds the auto trigger.
     /// `denied` reports "budget exhausted" separately from "blocked". An unreadable ray
@@ -1318,11 +1368,14 @@ internal sealed class PullEngine
         try { id = o.ObjectID; } catch { }
         float now = Time.realtimeSinceStartup;
 
-        IntPtr crystalPtr = crystal ? GameApi.Ptr(o) : IntPtr.Zero;
-        if (!force && id != 0)
+        IntPtr objectPtr = GameApi.Ptr(o);
+        bool strict = !crystal && StrictSamples();
+        bool cacheable = id != 0 && objectPtr != IntPtr.Zero;
+        if (!force && cacheable)
         {
-            if (_losCache.TryGetValue(id, out var e) && e.CrystalPtr == crystalPtr && now < e.Next &&
-                Vector3.Distance(e.Point, point) <= LosSamePoint)
+            if (_losCache.TryGetValue(id, out var e) && e.ObjectPtr == objectPtr &&
+                e.Crystal == crystal && e.Strict == strict && now < e.Next && e.Next - now <= LosTtl + 0.002f &&
+                Vector3.Distance(e.Eye, eye) <= LosSamePoint && Vector3.Distance(e.Point, point) <= LosSamePoint)
             {
                 _losCacheHit++;
                 block = e.Block;
@@ -1338,12 +1391,13 @@ internal sealed class PullEngine
         if (crystal && (_losGateErr || _losUnreadable)) { vis = false; block = "crystal-unreadable"; }
         if (!force) _losBudgetUsed++;
 
-        if (id != 0)
+        if (cacheable && !_losGateErr && !_losUnreadable)
         {
             try
             {
                 if (_losCache.Count >= LosCacheMax) _losCache.Clear();
-                _losCache[id] = new LosEntry { Point = point, Next = now + LosTtl, Visible = vis, Block = block, CrystalPtr = crystalPtr };
+                _losCache[id] = new LosEntry { Point = point, Next = now + LosTtl, Visible = vis, Block = block,
+                    Eye = eye, ObjectPtr = objectPtr, Strict = strict, Crystal = crystal };
             }
             catch { }
         }
@@ -2442,9 +2496,7 @@ internal sealed class PullEngine
         if (Extra.TpsActive && !Settings.TpsAimInTps.Value)
         {
             if (Plugin.ShouldLog("AIM_SKIP", 5.0))
-                Plugin.Heartbeat("AIM_SKIP",
-                "reason=tps (third-person is active and ThirdPerson/AimInTps is off; the pull writes nothing" +
-                (Settings.TpsAimFollow.Value ? "; ThirdPerson/AimFollow alone does not enable the pull" : "") + ")");
+                Plugin.Heartbeat("AIM_SKIP", "reason=tps ThirdPerson/AimInTps is off");
             _pendValid = false;
             return;
         }
@@ -2494,6 +2546,7 @@ internal sealed class PullEngine
 
         float dt = Mathf.Min(Time.deltaTime, 0.05f);           // a hitch must not produce a huge jump
         float step = _capThisFrame * dt;
+        if (!float.IsFinite(step) || step <= 0f) { _pendValid = false; return; }
         // v0.6.0: recompute the aim direction from the CURRENT camera position. The tick's value is stale by
         // the time this late hook runs - the camera bobs while jumping, which is what made the vertical aim
         // inaccurate (the user's "人物在跳跃时自瞄的上下判断不准").
@@ -2503,6 +2556,8 @@ internal sealed class PullEngine
         try { aimPoint = AimPoint(cam, _targetPoint); } catch { }
 
         var vpBefore = ViewportOffset(cam, aimPoint);
+        if (!float.IsFinite(vpBefore.x) || !float.IsFinite(vpBefore.y) || !float.IsFinite(cam.fieldOfView))
+        { _pendValid = false; return; }
         float pxBefore = Mag(vpBefore) * Screen.height;
 
         // v0.7.1 dead zone: inside ~2 px (scaled) there is nothing left to correct, so stop - this is what
@@ -2717,7 +2772,7 @@ internal sealed class PullEngine
         float slew = Mathf.Clamp(Settings.AimSlewDegPerSec.Value, 0f, 3600f);
         var to = point - camPos;
         float dist = to.magnitude;
-        if (slew <= 0f || dist < 0.05f) return point;
+        if (!float.IsFinite(slew) || slew <= 0f || dist < 0.05f) return point;
         var dir = to / dist;
         float dt2 = Mathf.Min(Time.deltaTime, 0.05f);
         _aimDir = _aimDir.sqrMagnitude < 1e-6f ? dir
@@ -2871,18 +2926,23 @@ internal sealed class PullEngine
                              out AimAnchor anchor, out string kind)
     {
         p = Vector3.zero; kind = "-"; anchor = default;
-        var mode = (cfg.Hitbox ?? "Auto").Trim().ToLowerInvariant();
-        bool bodyOnly = mode.StartsWith("b"), weakOnly = mode.StartsWith("w");
+        var mode = cfg.Hitbox?.Trim();
+        bool bodyOnly = string.Equals(mode, "Body", StringComparison.OrdinalIgnoreCase);
+        bool weakOnly = string.Equals(mode, "Weak", StringComparison.OrdinalIgnoreCase);
         float now = Time.realtimeSinceStartup;
         float dy = 0f;
-        try { dy = Settings.AimWeakOffsetY.Value; } catch { }
+        try { if (!cfg.Instant) dy = Settings.AimWeakOffsetY.Value; } catch { }
+        if (!float.IsFinite(dy)) dy = 0f;
         var off = new Vector3(0f, dy, 0f);
         var zones = gTrans != null ? HitZones.Get(gTrans, now) : null;
         IntPtr rootPtr = GameApi.Ptr(gTrans);
 
         // the cached pick of this entity (same collider, still a live hit box): no ray this tick
         if (rootPtr != IntPtr.Zero && _picks.TryGetValue(rootPtr, out var pk) && now < pk.Next &&
-            pk.ColPtr != IntPtr.Zero && HitZones.Live(pk.Col))
+            pk.ObjectPtr != IntPtr.Zero && pk.ObjectPtr == GameApi.Ptr(o) && Vector3.Distance(pk.Eye, eye) <= LosSamePoint &&
+            pk.ColPtr != IntPtr.Zero && GameApi.Ptr(pk.Col) == pk.ColPtr && HitZones.Live(pk.Col) &&
+            (!bodyOnly || !pk.Kind.StartsWith("weak", StringComparison.Ordinal)) &&
+            (!weakOnly || pk.Kind.StartsWith("weak", StringComparison.Ordinal)))
         {
             Vector3 cc = pk.Col.bounds.center;
             bool weakPick = pk.Kind.StartsWith("weak", StringComparison.Ordinal);
@@ -2915,8 +2975,8 @@ internal sealed class PullEngine
                     p = wc + off; anchor = ColliderAnchor(c, wc, off);
                     kind = "weak";
                     string src = HitZones.TagOf(c);
-                    Remember(rootPtr, c, kind, now);
-                    if (r == "ok" && cfg.RequireVisibleRay) CacheVisible(o, p);
+                    Remember(o, eye, rootPtr, c, kind, now);
+                    if (r == "ok" && cfg.RequireVisibleRay && dy == 0f) CacheVisible(o, eye, p);
                     LogAimPoint(o, src, p, r);
                     return true;
                 }
@@ -2972,7 +3032,7 @@ internal sealed class PullEngine
             {
                 p = bp; anchor = ColliderAnchor(bc, bp, Vector3.zero);
                 kind = "body reason=shield";
-                Remember(rootPtr, bc, kind, now);
+                Remember(o, eye, rootPtr, bc, kind, now);
                 LogAimPoint(o, "body:" + HitZones.TagOf(bc), p, "ok");
             }
             return true;
@@ -3030,23 +3090,27 @@ internal sealed class PullEngine
         catch { return default; }
     }
 
-    private void Remember(IntPtr rootPtr, Collider c, string kind, float now)
+    private void Remember(NewPlayerObject o, Vector3 eye, IntPtr rootPtr, Collider c, string kind, float now)
     {
         if (rootPtr == IntPtr.Zero || c == null) return;
         if (_picks.Count >= LosCacheMax) _picks.Clear();
-        _picks[rootPtr] = new PickEntry { ColPtr = GameApi.Ptr(c), Col = c, Kind = kind, Next = now + LosTtl };
+        _picks[rootPtr] = new PickEntry { ColPtr = GameApi.Ptr(c), Col = c, Kind = kind,
+            ObjectPtr = GameApi.Ptr(o), Eye = eye, Next = now + LosTtl };
     }
 
     /// <summary>v0.30.0/v0.35.0: a reach-tested weak point is also the aim sample of the strict LOS - publish the verdict so
     /// the candidate's gate (ResolveCandidates) does not cast the same ray again. A rejected point is never cached.</summary>
-    private void CacheVisible(NewPlayerObject o, Vector3 p)
+    private void CacheVisible(NewPlayerObject o, Vector3 eye, Vector3 p)
     {
         try
         {
+            // A single aim sample cannot stand in for all three strict samples.
+            if (StrictSamples()) return;
             int wid = o.ObjectID;
-            if (wid == 0) return;
+            IntPtr ptr = GameApi.Ptr(o);
+            if (wid == 0 || ptr == IntPtr.Zero) return;
             if (_losCache.Count >= LosCacheMax) _losCache.Clear();
-            _losCache[wid] = new LosEntry { Point = p, Next = Time.realtimeSinceStartup + LosTtl, Visible = true, Block = null };
+            _losCache[wid] = new LosEntry { ObjectPtr = ptr, Eye = eye, Point = p, Next = Time.realtimeSinceStartup + LosTtl, Visible = true };
         }
         catch { }
     }
@@ -3078,7 +3142,7 @@ internal sealed class PullEngine
             if (cfg.RequireVisibleRay)
             {
                 if (!Visible(eye, fwd, p, _heroTrans, gTrans, out _)) return false;
-                CacheVisible(o, p);
+                if (!_losUnreadable) CacheVisible(o, eye, p);
             }
             anchor = col != null ? ColliderAnchor(col, c, off) : AimAnchor.At(wt, off);
             return true;
@@ -3518,19 +3582,7 @@ internal sealed class PullEngine
     /// READ ONLY: this adds no camera writer, the pull still writes nothing but a bounded relative mouse delta.
     /// The DIRECTION base stays <see cref="CameraTransform"/> so the aim maths is unchanged.
     /// </summary>
-    internal static Camera ProjectionCamera()
-    {
-        try
-        {
-            if (Extra.TpsActive)
-            {
-                var tps = CameraManager.TpsCameraCom;
-                if (tps != null) return tps;
-            }
-        }
-        catch { }
-        try { return CameraManager.MainCameraCom; } catch { return null; }
-    }
+    internal static Camera ProjectionCamera() => EspFeature.ViewCamera();
 
     /// <summary>
     /// v0.24.0 (Debug/Aim360Probe) — LOG ONLY. One line per second (hard cap 100 lines/session) naming the

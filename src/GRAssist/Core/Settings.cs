@@ -78,6 +78,11 @@ internal static class Settings
     public static ConfigEntry<float> AimDzVelGain;        // v0.7.4 velocity-adaptive dead zone gain
     public static ConfigEntry<float> AimWeakOffsetY;      // v0.13.4: live vertical fine adjustment of the weak point
     public static ConfigEntry<bool> RespectGameSnap;      // v0.14.4: suspend the pull while the game's ADS yaw snap runs
+    public static ConfigEntry<bool> InstantHit;
+    public static ConfigEntry<bool> FlightEnabled;
+    public static ConfigEntry<string> FlightKey;
+    public static ConfigEntry<float> FlightSpeed;
+    public static ConfigEntry<bool> FlightNoClip;
     public static ConfigEntry<bool> SilentAim;            // v0.15.0: 静默自瞄 - redirect the shot, never the camera
     public static ConfigEntry<float> SilentAimMaxDeg;     // v0.15.0: the per-shot redirect bound; v0.34.0: the silent FOV
     public static ConfigEntry<bool> SilentNeedBind;       // v0.34.0: 静默需按住瞄准键
@@ -194,9 +199,7 @@ internal static class Settings
     // v0.11.0 — feasibility §4: third person (the game's own TPS switch)
     public static ConfigEntry<bool> TpsEnable;
     public static ConfigEntry<string> TpsMode;
-    public static ConfigEntry<bool> TpsAimFollow;
-    // v0.24.0 — 第三人称中自瞄: with TPS active the aim/silent/trigger interlock is lifted. Frozen key, read by
-    // the aim workstream; the row is drawn on the 暴力 page.
+    // Camera pull opt-in. Silent aim and automatic fire are controlled independently.
     public static ConfigEntry<bool> TpsAimInTps;
 
     // v0.24.0 — 连跳 (auto-bhop): a SYNTHETIC Space drives the game's own jump logic; nothing else is written.
@@ -270,7 +273,7 @@ internal static class Settings
             "v0.12.1: the default is now ConfigSchema itself, so a FRESH config file starts at the current " +
             "version and no migration runs on a new install (it used to be hard-coded to an old value, which " +
             "made every later migration fire on the first launch).");
-        MenuKey = cfg.Bind("General", "MenuKey", "Home", "Key that toggles the GRAssist panel (Dear ImGui; the Unity-IMGUI panel is the fallback). UnityEngine.KeyCode name.");
+        MenuKey = cfg.Bind("General", "MenuKey", "Home", "Keyboard key that toggles the GRAssist panel. UnityEngine.KeyCode name.");
         MenuKeyFallback = cfg.Bind("General", "MenuKeyFallback", "F7",
             "Fallback key that ALSO toggles the GRAssist panel (UnityEngine.KeyCode name), so one bad MenuKey can never lock the menu away.");
         RecoverPaused = cfg.Bind("General", "RecoverPaused", true,
@@ -294,10 +297,7 @@ internal static class Settings
             "ImGui's cursor on top of it is exactly the 'two cursors' (有两层鼠标) defect. Turn it ON only if you prefer " +
             "ImGui's cursor; the game cursor is always restored when the panel closes.");
         StatusHud = cfg.Bind("GUI", "StatusHud", true,
-            "v0.18.0: a fixed, right-aligned status overlay in the TOP-RIGHT corner of the game screen - one line " +
-            "per item, showing only the important live states (aim mode + pull state, target distance/angle, " +
-            "priority, the active FOV range, trigger, silent aim, bullet tracking, ESP + entity count). Drawn on " +
-            "the native ImGui draw list, so it is visible with the panel closed. Panel row 实时状态栏 on the 界面 page. ON by default.");
+            "Show the active combat mode, target, flight, instant hit and selected statistics at the top right. Default on.");
         StatusHudDps = cfg.Bind("GUI", "StatusHudDps", true,
             "v0.38.0: 秒伤统计 - one more status-HUD line: the current DPS and the highest DPS of this run, in Chinese " +
             "count units (500万 / 16亿 / 1兆). Damage = the iHP of every server damage packet (s2cnetwar.GS2CWStatusHP, " +
@@ -314,7 +314,7 @@ internal static class Settings
             "(TeamWarData.GetTeamerDmg(hero)), in the same Chinese count units as the DPS line. The game only refreshes " +
             "that value when it asks for it, so while this is on the mod sends the panel's own request " +
             "(s2cnetwar.C2GSTeamDamage, no arguments) once per second inside a level; between two replies the DPS " +
-            "meter's counter fills the gap (needs GUI/StatusHudDps for that, otherwise the line steps once per second). " +
+            "meter's counter fills the gap even when the DPS row is hidden. Turning off the HUD stops team-panel polling. " +
             "Writes no game state. Needs GUI/StatusHud to be seen. Default ON. Logged TOTAL_DMG.");
         StatusHudRecycle = cfg.Bind("GUI", "StatusHudRecycle", true,
             "v0.44.0: 回收增益 - one more status-HUD line: the stack count of the hero's 「回收增益」 state (statedata " +
@@ -436,6 +436,16 @@ internal static class Settings
             "snapSmoothLag/snapMaxSpeed, cleared once the error is < 3 deg - decompiled-logic.md §4). That snap " +
             "writes the SAME yaw our pull wants to write, so the pull is suspended while it is active (logged " +
             "AIM_SKIP reason=game-snap) and resumes the moment ADS is released. Off = the pull always writes.");
+        InstantHit = cfg.Bind("Aim", "InstantHit", false,
+            "Solo only. Resolve supported shots against an exposed weak spot immediately. Other shots use normal travel. Default off.");
+        FlightEnabled = cfg.Bind("Flight", "Enabled", false,
+            "Solo flight with level movement, jump to climb and Ctrl to descend. Off by default.");
+        FlightKey = cfg.Bind("Flight", "ToggleKey", "F9",
+            "Keyboard shortcut for solo flight. Default F9. Rebind under Misc.");
+        FlightSpeed = cfg.Bind("Flight", "Speed", 10f,
+            "Flight speed in metres per second, 1 to 80. Default 10.");
+        FlightNoClip = cfg.Bind("Flight", "NoClip", false,
+            "Allow passing through walls while flying in solo play. Default off.");
         SilentAim = cfg.Bind("Aim", "SilentAim", false,
             "v0.15.0/v0.34.0: 静默自瞄 - redirect the SHOT, never the camera. A postfix on CArgBase.GetScreenRayEndPos " +
             "(RVA 0x12EB3B0, unique, 3 callers) returns the shared target solution's point itself (the live weak/head/" +
@@ -491,7 +501,7 @@ internal static class Settings
         RecycleKey = cfg.Bind("Misc", "RecycleKey", "F8",
             "v0.25.0: 一键回收的按键 (any UnityEngine.KeyCode name, captured from the panel). Default F8.");
         RecycleRadius = cfg.Bind("Misc", "RecycleRadius", 0f,
-            "Manual and timed recycling range in metres for dropped items. Zero covers the map. Chest interactions are separate.");
+            "Radius in metres for weapon and scroll recycling including auto-discard. Zero covers the map. Chest and goblet interactions are separate.");
         RecycleScrolls = cfg.Bind("Misc", "RecycleScrolls", false,
             "v0.40.0: 回收秘卷 - the recycle key also recycles scroll drops (RELIC / RELIC_CURSE) through the same " +
             "C2GSRecycleDrop message the game's own Z-hold on a scroll sends (RelicManager.RecycleDropRelic). A scroll is " +
@@ -788,26 +798,13 @@ internal static class Settings
             "cache rebuild, so the per-frame path stays allocation-free.");
         // v0.11.0 — third person (feasibility §4): the game's own TPS switch, never our own rig.
         TpsEnable = cfg.Bind("ThirdPerson", "Enabled", false,
-            "v0.11.0: third person. Calls HeroCameraManager.ChangeToTpsMode(mode, 0f) to enter and " +
-            "ChangeToFpsMode(null) (fallback ClearTpsCamera()) to leave, so the GAME keeps owning the camera - " +
-            "we never build a rig. Reverted on disable / level change / death. While TPS is active the aim pull " +
-            "writes nothing (AIM_SKIP reason=tps) unless AimFollow is on. Logged as TPS on|off.");
+            "Request the game's third-person camera. Restore the previous first-person view when disabled. Default off.");
         TpsMode = cfg.Bind("ThirdPerson", "Mode", "FREE",
             "v0.11.0: which TpsMode to request (api-27663057:4981): FREE = 0 (generic third-person boom, the " +
             "default), FIXED = 1, LION_FREE = 2, WIN_GOD = 3 (the last three are skill presets).");
-        TpsAimFollow = cfg.Bind("ThirdPerson", "AimFollow", false,
-            "v0.11.0: allow the aim pull in third person. It needs the WEAPON's fire origin (muzzle / " +
-            "OCPreBullet) instead of the camera to avoid the parallax error; that origin is only reachable " +
-            "through CArgBase.CrtArgMuzzleTransform(skill) with a CSkillBase we cannot obtain, so while this is " +
-            "on the pull logs AIM_TPS unsupported reason=no-origin and still writes nothing (never a wrong pull).");
         TpsAimInTps = cfg.Bind("ThirdPerson", "AimInTps", false,
-            "v0.24.0: 第三人称中自瞄 - while ThirdPerson/Enabled is active, the aim pull, 静默自瞄 and the auto " +
-            "trigger keep working instead of returning on the TPS interlock (AIM_SKIP reason=tps). The projection " +
-            "camera becomes CameraManager.TpsCameraCom when it is available, otherwise the main camera is kept - " +
-            "no second camera writer is added. Requires ThirdPerson/Enabled; Default OFF.");
-        // v0.24.0/v0.28.0 — 连跳: Always mode presses a SYNTHETIC Space; Hold/Toggle call the game's own jump entry
-        // HeroMoveMotor.OnJump(true) (sets the one-shot inputJump flag, see BhopFeature.cs header). No
-        // air-acceleration/strafe write. Every key state has a release path.
+            "Allow camera pull in third person when Aim/Enabled and the aim binding are active. Does not control silent aim or automatic fire. Default off.");
+        // Jump on landing
         BhopEnabled = cfg.Bind("Bhop", "Enabled", false,
             "连跳. Requests one jump per confirmed landing while the game is focused and the hero can move. " +
             "Default off. Logged BHOP / BHOP_JUMP / BHOP_SKIP / BHOP_ERR.");
@@ -1156,6 +1153,7 @@ internal static class Settings
     {
         MenuKeyCode = Parse("MenuKey", MenuKey.Value, MenuKeyCode);
         MenuFallbackCode = Parse("MenuKeyFallback", MenuKeyFallback.Value, MenuFallbackCode);
+        if (MenuKeyCode == KeyCode.None && MenuFallbackCode == KeyCode.None) MenuKeyCode = KeyCode.Home;
     }
 
     /// <summary>
@@ -1203,7 +1201,8 @@ internal static class Settings
 
     private static KeyCode Parse(string which, string value, KeyCode current)
     {
-        if (Enum.TryParse<KeyCode>(value, true, out var k)) return k;
+        if (Enum.TryParse<KeyCode>(value?.Trim(), true, out var k) && Enum.IsDefined(typeof(KeyCode), k) &&
+            !(k >= KeyCode.Mouse0 && k <= KeyCode.Mouse6)) return k;
         GameApi.Warn($"{which} '{value}' is not a UnityEngine.KeyCode; keeping {current}");
         return current;
     }

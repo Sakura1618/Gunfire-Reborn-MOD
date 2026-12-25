@@ -103,7 +103,7 @@ internal static class AutoSkill
     private static bool _on;
     private static int _epoch = int.MinValue;
     private static bool _combat;
-    private static float _combatNextAt;
+    private static float _combatNextAt, _nextCastCheck;
 
     private enum Slot { Career, S8 }
     private struct Pending { public bool Down; public int Frame; public float At; public int Epoch; }
@@ -137,7 +137,7 @@ internal static class AutoSkill
             {
                 _epoch = Plugin.LevelEpoch;
                 Drop(ref _upCareer); Drop(ref _upS8);   // the old level's objects are gone: forget, never call
-                _combat = false; _combatNextAt = 0f;
+                _combat = false; _combatNextAt = _nextCastCheck = 0f;
                 _careerBackoffUntil = _careerVerifyUntil = 0f; _careerVerifyRule = null;
                 _s8NextAt = 0f;
                 _skipCareer = _skipS8 = null;
@@ -153,10 +153,11 @@ internal static class AutoSkill
 
             EvalCombat(now);
             VerifyCareer(now);
-            if (!_combat) return;
-
-            if (!_upCareer.Down) TickCareer(now, frame);
-            if (!_upS8.Down) TickS8(now, frame);
+            if (!_combat || now < _nextCastCheck) return;
+            // Input releases still run each frame. Read cooldowns and energy at most 20 Hz.
+            _nextCastCheck = now + 0.05f;
+            if (!_upCareer.Down && Settings.AutoSkillAoWuDualWield.Value) TickCareer(now, frame);
+            if (!_upS8.Down && Settings.AutoSkillLuWuShield.Value && now >= _s8NextAt) TickS8(now, frame);
         }
         catch (Exception e)
         {
@@ -181,6 +182,7 @@ internal static class AutoSkill
     {
         if (!Settings.Enabled.Value) return "master-off";
         if (!Settings.AutoSkillEnabled.Value) return "disabled";
+        if (!Settings.AutoSkillAoWuDualWield.Value && !Settings.AutoSkillLuWuShield.Value) return "no-rules";
         if (!Plugin.InLevel) return "not-in-level";
         if (Time.timeScale <= 0f) return "paused";
         if (!Plugin.SafeFocused()) return "focus-lost";
@@ -218,9 +220,10 @@ internal static class AutoSkill
 
         int live = 0, listed = 0;
         float nearest = -1f;
-        float range = Mathf.Max(0f, Settings.AutoSkillCombatRange.Value);
-        bool haveHero = HeroPos(out Vector3 hero);
-        var lst = global::NewPlayerManager.MonsterLst;
+        float range = Settings.AutoSkillCombatRange.Value;
+        bool haveHero = HeroPos(out Vector3 hero) && Ballistics.Finite(hero);
+        bool canMeasure = float.IsFinite(range) && range >= 0f && (range == 0f || haveHero);
+        var lst = canMeasure ? global::NewPlayerManager.MonsterLst : null;
         if (lst != null)
         {
             listed = lst.Count;
@@ -235,10 +238,10 @@ internal static class AutoSkill
                     float d = -1f;
                     if (haveHero)
                     {
-                        var t = o.gameTrans;
-                        if (t == null) continue;
-                        d = Vector3.Distance(t.position, hero);
-                        if (range > 0f && d > range) continue;
+                        var t = o.centerPointTrans;
+                        if (t == null) t = o.gameTrans;
+                        if (t != null) d = Vector3.Distance(t.position, hero);
+                        if (range > 0f && (!float.IsFinite(d) || d < 0f || d > range)) continue;
                     }
                     live++;
                     if (d >= 0f && (nearest < 0f || d < nearest)) nearest = d;
@@ -269,7 +272,7 @@ internal static class AutoSkill
         CareerRule rule = null;
         foreach (var r in CareerRules) if (r.Match(s)) { rule = r; break; }
         ProbeCareer(s, rule);
-        if (rule == null) { SkipCareer("unadapted sub=" + s.PerformSubType + " sid=" + s.PerformSID); return; }
+        if (rule == null) { SkipCareer("unadapted"); return; }
         if (!rule.On()) { SkipCareer(rule.Id + "-off"); return; }
         if (_careerVerifyRule != null) return;                                  // the last cast is still being confirmed
         if (now < _careerBackoffUntil) { SkipCareer("backoff"); return; }
@@ -336,7 +339,7 @@ internal static class AutoSkill
     {
         // C1: the G handler reaches S8Manager.OnDown only in a season-8 run (WarCache.SeasonNum, static 0xF0) - the
         // singleton can still hold a 魂坠 skill from an earlier S8 run.
-        if (global::WarCache.SeasonNum != SeasonS8) { SkipS8("not-s8-run season=" + global::WarCache.SeasonNum); return; }
+        if (global::WarCache.SeasonNum != SeasonS8) { SkipS8("not-s8-run"); return; }
         var mgr = global::S8Manager.Instance;
         if (mgr == null) { SkipS8("no-s8"); return; }
         var skill = mgr.BaseSkill;
@@ -346,7 +349,7 @@ internal static class AutoSkill
         S8Rule rule = null;
         foreach (var r in S8Rules) if (r.ItemSid == unit.sid) { rule = r; break; }
         ProbeS8(mgr, skill, unit, rule);
-        if (rule == null) { SkipS8("unadapted item=" + unit.sid + " skill=" + skill.PerformSID); return; }
+        if (rule == null) { SkipS8("unadapted"); return; }
         if (!rule.On()) { SkipS8(rule.Id + "-off"); return; }
         if (mgr.AutoRelease) { SkipS8("game-auto-release"); return; }   // C4/C5: the game refuses a manual cast then
         if (now < _s8NextAt) return;

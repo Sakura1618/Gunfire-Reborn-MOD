@@ -142,11 +142,13 @@ internal sealed class BhopFeature
             LatchWatch(now);
 
             if (!Settings.Enabled.Value || !Settings.BhopEnabled.Value) { Off("disabled"); return; }
+            if (Flight.Active) { Off("flight"); _pendingApiMotor = null; _releasedAt = 0f; return; }
             if (!Plugin.InLevel) { Off("not-in-level"); return; }
             if (Time.timeScale <= 0f) { Off("paused"); return; }
             if (!Plugin.SafeFocused()) { Off("focus-lost"); return; }
-            if (Plugin.MenuOpen) { Off("menu-open"); return; }
-            if (Extra.HeroDead) { Off("hero-dead"); return; }
+            if (Plugin.MenuOpen || Plugin.CapturedInput) { Off("menu-open"); return; }
+            if (Plugin.ShopOpen || global::HeroCameraName.HeroCameraManager.InCG) { Off("interaction"); return; }
+            if (Extra.HeroDead || !global::HeroCtrlMgr.HeroLive()) { Off("hero-dead"); return; }
             if (!Active(now)) { Off("bind-up"); return; }
 
             LogOn();
@@ -189,9 +191,10 @@ internal sealed class BhopFeature
             string m = (Settings.BhopMode.Value ?? "").Trim();
             if (m.Equals("Hold", StringComparison.OrdinalIgnoreCase)) return "Hold";
             if (m.Equals("Toggle", StringComparison.OrdinalIgnoreCase)) return "Toggle";
+            if (m.Equals("Always", StringComparison.OrdinalIgnoreCase)) return "Always";
         }
         catch { }
-        return "Always";
+        return "Invalid";
     }
 
     /// <summary>
@@ -213,6 +216,7 @@ internal sealed class BhopFeature
             _latched = false;
         }
         _lastMode = mode;
+        if (mode == "Invalid") return false;
         if (mode == "Always") { _armed = false; return true; }
 
         bool sampledNow = false;
@@ -221,8 +225,8 @@ internal sealed class BhopFeature
             string bind = Settings.BhopBind.Value;
             if (mode == "Toggle")
             {
-                if (Binds.DownEdge(bind)) _latched = !_latched;
-                _sampled = _latched;
+                _sampled = Binds.Trigger(bind, mode, ref _latched);
+                if (!_sampled) _armUntil = 0f;
             }
             else
             {
@@ -362,6 +366,7 @@ internal sealed class BhopFeature
     private void Off(string reason)
     {
         ReleaseKey();
+        _latched = _sampled = false;
         _armUntil = 0f;
         _armed = false;
         _issuedOnGround = false;

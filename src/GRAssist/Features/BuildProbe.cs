@@ -73,12 +73,20 @@ internal static class BuildProbe
 
     // ------------------------------------------------------------------ main thread
 
+    private static int _viewEpoch = -1;
     private static bool _viewEnglish;
 
     /// <summary>Once per frame from Plugin.Drive (main thread).</summary>
     public static void Tick()
     {
-        if (!DamageProbe.On || !Plugin.InLevel) return;
+        if (!DamageProbe.On || !Plugin.InLevel || _viewEpoch != Plugin.LevelEpoch)
+        {
+            if (_view != null) Volatile.Write(ref _view, null);
+            _short = null;
+            _next = 0;
+            _viewEpoch = Plugin.LevelEpoch;
+            if (!DamageProbe.On || !Plugin.InLevel) return;
+        }
         long now = Environment.TickCount64;
         if (now < _next && _viewEnglish == English) return;
         _viewEnglish = English;
@@ -822,7 +830,7 @@ internal static class BuildProbe
         if (rd != null && rd.ContainsKey(hero)) relife = rd[hero];
         s.Lines.Add(T("总伤害 ", "Total damage ") + (dmg >= 0 ? UiLanguage.Number((long)dmg) + T("（", " (") + dmg.ToString("0", CultureInfo.InvariantCulture) + T("）", ")") : "-") +
                     T(" · 赛季伤害 ", " · Season damage ") + (season >= 0 ? UiLanguage.Number((long)season) : "-") + T(" · 复活 ", " · Revives ") + (relife >= 0 ? relife.ToString(CultureInfo.InvariantCulture) : "-") +
-                    (Settings.StatusHudTotalDamage.Value ? "" : T("（状态栏「总伤害」关着时，这是最后一次长按 C 的数据）", " (total damage HUD off, last team panel reading)")));
+                    (Settings.StatusHud.Value && Settings.StatusHudTotalDamage.Value ? "" : T("（状态栏「总伤害」关着时，这是最后一次长按 C 的数据）", " (total damage HUD off, last team panel reading)")));
         var ed = global::TeamWarData.teamerExtraDict;
         if (ed != null && ed.ContainsKey(hero) && ed[hero] != null)
         {

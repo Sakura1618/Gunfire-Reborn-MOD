@@ -52,17 +52,29 @@ internal sealed class AimFeature
         get
         {
             string m = Settings.AimLockMode.Value;
-            return m != null && m.Length > 0 && (m.TrimStart()[0] == 'h' || m.TrimStart()[0] == 'H');
+            return string.Equals(m?.Trim(), "Hard", StringComparison.OrdinalIgnoreCase);
         }
     }
 
     /// <summary>Effective pull speed in degrees per second: the active profile's cap times Strength%.</summary>
-    internal static float CapDegPerSec =>
-        Math.Max(0f, Math.Min(180f, HardMode ? Settings.AimHardMaxDegPerSec.Value : Settings.AimMaxDegPerSec.Value)) *
-        (Math.Clamp(Settings.AimStrength.Value, 0, 100) / 100f);
+    internal static float CapDegPerSec
+    {
+        get
+        {
+            float speed = HardMode ? Settings.AimHardMaxDegPerSec.Value : Settings.AimMaxDegPerSec.Value;
+            return float.IsFinite(speed)
+                ? Math.Clamp(speed, 0f, 180f) * (Math.Clamp(Settings.AimStrength.Value, 0, 100) / 100f) : 0f;
+        }
+    }
 
-    internal static float ConeDeg =>
-        Math.Max(0f, HardMode ? Settings.AimHardConeDegrees.Value : Settings.AimConeDegrees.Value);
+    internal static float ConeDeg
+    {
+        get
+        {
+            float cone = HardMode ? Settings.AimHardConeDegrees.Value : Settings.AimConeDegrees.Value;
+            return float.IsFinite(cone) ? Math.Clamp(cone, 0f, 180f) : 0f;
+        }
+    }
 
     /// <summary>
     /// v0.34.0: <paramref name="triggerArmed"/> is the auto trigger's arm state of THIS frame
@@ -70,12 +82,27 @@ internal sealed class AimFeature
     /// </summary>
     public void Tick(bool triggerArmed)
     {
-        bool master = Settings.Enabled.Value;
-        _held = master && Binds.Trigger(Settings.AimBind.Value, Settings.AimTriggerMode.Value, ref _latched);
-        _pull.Tick(Refresh(_held, master, triggerArmed));
+        if (!Settings.Enabled.Value || !Plugin.InLevel || Plugin.MenuOpen || Plugin.ShopOpen ||
+            Plugin.CapturedInput || !Plugin.SafeFocused() || Time.timeScale <= 0f || Extra.HeroDead ||
+            !global::HeroCtrlMgr.HeroLive() || global::HeroCameraName.HeroCameraManager.InCG)
+        {
+            Restore();
+            return;
+        }
+        string bind = Settings.AimBind.Value;
+        if (_epoch != Plugin.LevelEpoch || _lastBind != bind)
+        {
+            Restore();
+            _epoch = Plugin.LevelEpoch;
+            _lastBind = bind;
+        }
+        _held = Binds.Trigger(bind, Settings.AimTriggerMode.Value, ref _latched);
+        _pull.Tick(Refresh(_held, true, triggerArmed));
     }
 
     private bool _held;
+    private int _epoch = -1;
+    private string _lastBind;
 
     /// <summary>
     /// v0.34.0 — who needs a target this tick, and how wide the selection cone is:
@@ -99,20 +126,22 @@ internal sealed class AimFeature
         bool trig = master && triggerArmed;
         c.Enabled = master;
         c.InputHeld = pull;
-        c.Select = pull || trig || silent || track;
+        c.Instant = master && InstantHit.Active;
+        c.Select = pull || trig || silent || track || c.Instant;
         c.CapDegPerSec = CapDegPerSec;
         float cone = ConeDeg;
-        float sel = pull || trig ? cone : 0f;
+        float sel = pull || trig || c.Instant ? cone : 0f;
         if (silent) sel = Math.Max(sel, SilentAim.FovDeg);
         if (track) sel = Math.Max(sel, BulletTracking.FovDeg);
         c.ConeDegrees = sel;
         c.PullCone = cone;
-        c.WeakAnyAngle = silent || track;
+        c.WeakAnyAngle = silent || track || c.Instant;
         c.MaxRange = Settings.AimMaxRange.Value;
-        c.RequireVisibleRay = Eff.AimVisible;
-        c.Hitbox = Settings.AimHitbox.Value;
+        c.RequireVisibleRay = c.Instant || Eff.AimVisible;
+        c.Hitbox = c.Instant ? "Auto" : Settings.AimHitbox.Value;
         c.Priority = Settings.AimPriority.Value;
-        c.SwitchMargin = Settings.AimSwitchMargin.Value;
+        float margin = Settings.AimSwitchMargin.Value;
+        c.SwitchMargin = float.IsFinite(margin) ? Math.Clamp(margin, 0f, 100f) : 25f;
         // v0.24.0 (Aim/SelectAll): 全向选目标 - the pull skips ONLY its cone rejection for it (PullEngine.Consider).
         c.SelectAll = Eff.SelectAll;
         c.NoDeadZone = hard;
@@ -135,8 +164,8 @@ internal sealed class AimFeature
         c.Enabled = false;
         c.InputHeld = false;
         c.Select = false;
-        _held = false;
-        _pull.Tick(c);
+        _held = _latched = false;
+        if (_pull.Active) _pull.Tick(c);
     }
 
     // ---- read-only census (debug page button) ------------------------------------------------

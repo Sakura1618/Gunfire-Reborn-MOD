@@ -136,6 +136,25 @@ internal sealed class RecycleFeature
     // ---- batch state (a coroutine-style state machine, no blocking) --------------------------
     private readonly List<int> _ids = new(MaxItems);
     private readonly List<float> _dist = new(MaxItems);
+    // Do not retain a game object across a batch. A replacement with the same id,
+    // even if it has the same SID, has not been checked by this scan.
+    private readonly record struct Identity(IntPtr Entity, IntPtr Component, int Sid, int Type, int Item, int Grade)
+    {
+        internal static Identity Read(NewPlayerObject o, bool npc)
+        {
+            int type = (int)o.FightType;
+            var entity = GameApi.Ptr(o);
+            if (npc) return new(entity, GameApi.Ptr(o.NPCOPCom), o.SID, type, 0, 0);
+            var drop = o.DropOPCom;
+            if (drop == null) return default;
+            return new(entity, GameApi.Ptr(drop), o.SID, type,
+                IsScrollFt(type) ? drop.DropFirstItemSID : o.CurItemID, IsScrollFt(type) ? drop.ItemLevel : 0);
+        }
+
+        internal bool Valid => Entity != IntPtr.Zero && Component != IntPtr.Zero;
+    }
+    private readonly Dictionary<int, Identity> _batch = new(MaxItems + 8);
+
     private bool _running;
     private int _idx;
     private float _nextAt;
@@ -144,8 +163,8 @@ internal sealed class RecycleFeature
     private readonly HashSet<int> _cupIds = new();   // v0.41.0: the batch ids that are 金爵 (sent through CupRoute)
     private readonly Queue<(int Id, int Sid, int Type)> _boxes = new();
     private readonly HashSet<int> _seenCups = new(), _scrollIds = new();
-    private readonly Dictionary<int, (float Until, bool Distant)> _boxBackoff = new();
-    private readonly Dictionary<int, float> _itemBackoff = new();
+    private readonly Dictionary<int, (Identity Object, float Until, bool Distant)> _boxBackoff = new();
+    private readonly Dictionary<int, (Identity Object, float Until)> _itemBackoff = new();
     private readonly RecycleClock _clock = new();
     private float _boxUntil, _nextRescan, _boxSentAt, _prepareAt;
     private int _tries;
@@ -168,8 +187,8 @@ internal sealed class RecycleFeature
     private const int AutoLineCap = 200;         // RECYCLE_AUTO decision lines per session
     private bool _timed, _timerEnabled, _discard;
     private int _autoThisLevel, _autoLines;
-    private readonly Dictionary<int, float> _autoSeen = new();      // drop id -> first scan it was seen operable
-    private readonly Dictionary<int, string> _autoLogged = new();   // drop id -> the verdict last logged for it
+    private readonly Dictionary<int, (Identity Object, float First)> _autoSeen = new();      // drop id -> first scan it was seen operable
+    private readonly Dictionary<int, (Identity Object, bool Send, string Why)> _autoLogged = new();   // drop id -> the verdict last logged for it
 
     // ---- last error throttle -----------------------------------------------------------------
     private static long _nextErr;
@@ -232,6 +251,7 @@ internal sealed class RecycleFeature
             bool manual = Settings.Enabled.Value && Settings.RecycleEnabled.Value;
             bool timed = Settings.Enabled.Value && Settings.RecycleTimer.Value;
             bool discard = Settings.Enabled.Value && AutoOn;
+            if (!discard && _autoSeen.Count != 0) _autoSeen.Clear();
             if (!manual && !timed && !discard)
             {
                 if (_running) Stop("disabled");
@@ -298,7 +318,7 @@ internal sealed class RecycleFeature
         try
         {
             string key = Settings.RecycleKey.Value;
-            if (string.IsNullOrEmpty(key) || key.Trim().Length == 0) return false;
+            if (string.IsNullOrWhiteSpace(key) || Plugin.CapturedInput || Binds.IsMouseToken(key)) return false;
             return Binds.DownEdge(key);
         }
         catch { return false; }
@@ -316,8 +336,8 @@ internal sealed class RecycleFeature
         bool weapons = map && (!timed || Settings.RecycleTimerWeapons.Value);
         bool scrolls = _discard || (map && Settings.RecycleScrolls.Value);
         bool cups = map && Settings.RecycleGoldenCups.Value;
-        float radius = Math.Max(0, Settings.RecycleRadius.Value);
-        if (!float.IsFinite(radius)) return;
+        float radius = Settings.RecycleRadius.Value;
+        if (!float.IsFinite(radius) || radius < 0f) return;
         float delay = Mathf.Clamp(Settings.AutoDiscardDelay.Value, 0.5f, 10f);
         if (!float.IsFinite(delay)) delay = 1.5f;
         bool hasHero = TryHeroPos(out var hero);
@@ -343,7 +363,7 @@ internal sealed class RecycleFeature
                 bool cup = cups && IsGoldenCupFt(ft);
                 bool scroll = scrolls && IsScrollFt(ft);
                 if (!cup && !scroll && (!weapons || EspTables.DropKindOf(ft, o.Shape) != DropKind.Weapon)) continue;
-                if (timed && Cooling(id, now)) continue;
+                if (timed && Cooling(id, o, cup, now)) continue;
                 if (cup)
                 {
                     QueueCup(o, ft, false);
@@ -357,18 +377,25 @@ internal sealed class RecycleFeature
                 }
                 bool filtered = scroll && _discard;
                 float distance = -1;
+                if (radius > 0f && (!hasHero || !InRadius(o, hero, radius, out distance)))
+                {
+                    if (filtered) _autoSeen.Remove(id);
+                    continue;
+                }
+                var identity = Identity.Read(o, false);
+                if (!identity.Valid) continue;
                 if (filtered)
                 {
                     if (_scrolls >= AutoBatchMax || _autoThisLevel + _scrolls >= AutoPerLevelCap) continue;
-                    if (!_autoSeen.TryGetValue(id, out float first)) { _autoSeen[id] = now; continue; }
-                    if (now - first < delay) continue;
-                    bool send = AutoCheck(o, out why, out string detail);
-                    AutoLine(id, detail, send, why);
+                    if (!_autoSeen.TryGetValue(id, out var seen) || seen.Object != identity)
+                    { _autoSeen[id] = (identity, now); continue; }
+                    if (now - seen.First < delay) continue;
+                    bool send = AutoCheck(o, out why);
+                    AutoLine(id, identity, send, why);
                     if (!send) continue;
                 }
                 else
                 {
-                    if (radius > 0 && (!hasHero || !InRadius(o, hero, radius, out distance))) continue;
                     if (scroll)
                     {
                         bool send = ScrollCheck(o, out why, out string detail);
@@ -376,10 +403,11 @@ internal sealed class RecycleFeature
                         ScrollLine(id, detail, send, why);
                         if (!send) { CountSkip(why); continue; }
                     }
-                    else if (timed && !global::HeroCtrlMgr.CheckCanRecovery(id)) { CountSkip("no-recovery"); continue; }
+                    else if (!global::HeroCtrlMgr.CheckCanRecovery(id)) { CountSkip("no-recovery"); continue; }
                 }
                 // Leave space for a late goblet, even on a floor with hundreds of weapons.
                 if (_ids.Count >= MaxItems - (cups ? 1 : 0)) { capped++; continue; }
+                if (!_batch.TryAdd(id, identity)) continue;
                 _ids.Add(id);
                 _dist.Add(distance);
                 if (scroll) { _scrolls++; _scrollIds.Add(id); }
@@ -405,7 +433,8 @@ internal sealed class RecycleFeature
         _skipWhy[why] = n + 1;
     }
 
-    private bool Cooling(int id, float now) => _itemBackoff.TryGetValue(id, out float until) && now < until;
+    private bool Cooling(int id, NewPlayerObject o, bool npc, float now) =>
+        _itemBackoff.TryGetValue(id, out var wait) && now < wait.Until && wait.Object == Identity.Read(o, npc);
 
     private static bool ProtectedScroll(NewPlayerObject o)
     {
@@ -425,7 +454,7 @@ internal sealed class RecycleFeature
 
     private void ResetBatch(float now)
     {
-        _ids.Clear(); _dist.Clear();
+        _ids.Clear(); _dist.Clear(); _batch.Clear();
         _sent = _failed = _idx = _waitId = _confirmed = _unconfirmed = _skippedLate = 0;
         _scrolls = _cups = _newCups = 0;
         _cupIds.Clear(); _scrollIds.Clear(); _boxes.Clear(); _seenCups.Clear();
@@ -440,16 +469,14 @@ internal sealed class RecycleFeature
 
     /// <summary>v0.48.0: the 自动丢弃 decision for one scroll drop: <see cref="ScrollAdvisor.Verdict"/> (keep list, owned state,
     /// discard list, 不建议, 灵气连接), then the game's own CheckCanRecovery (what shows 按住回收).</summary>
-    private static bool AutoCheck(NewPlayerObject o, out string why, out string detail)
+    private static bool AutoCheck(NewPlayerObject o, out string why)
     {
         why = null;
-        detail = "-";
         try
         {
             var drop = o.DropOPCom;
             int sid = drop.DropFirstItemSID;
             int level = drop.ItemLevel;
-            detail = $"sid={sid} name={ScrollAdvisor.Name(sid)} level={level} grade={OwnedGrade(sid)} rate={(int)ScrollAdvisor.HeroKind(sid, out _)}";
             if (!ScrollAdvisor.Verdict(sid, level, out why)) return false;
             if (!global::HeroCtrlMgr.CheckCanRecovery(o.ObjectID)) { why = "no-recovery"; return false; }
             return true;
@@ -465,19 +492,21 @@ internal sealed class RecycleFeature
         {
             if (!AutoOn) { why = "auto-off"; return false; }
             if (!IsScrollFt((int)o.FightType)) { why = "not-scroll"; return false; }
-            return AutoCheck(o, out why, out _);
+            return AutoCheck(o, out why);
         }
         catch { why = "unreadable"; return false; }
     }
 
     /// <summary>One RECYCLE_AUTO line per drop and verdict (a drop re-checked with the same outcome is not logged again).</summary>
-    private void AutoLine(int id, string detail, bool send, string why)
+    private void AutoLine(int id, Identity identity, bool send, string why)
     {
-        string key = (send ? "send:" : "keep:") + why;
+        if (_autoLines >= AutoLineCap) return;
+        var key = (identity, send, why);
         if (_autoLogged.TryGetValue(id, out var last) && last == key) return;
         if (_autoLogged.Count > 512) _autoLogged.Clear();
         _autoLogged[id] = key;
-        if (_autoLines >= AutoLineCap) return;
+        int sid = identity.Item;
+        string detail = $"sid={sid} name={ScrollAdvisor.Name(sid)} level={identity.Grade} grade={OwnedGrade(sid)} rate={(int)ScrollAdvisor.HeroKind(sid, out _)}";
         _autoLines++;
         Plugin.Heartbeat("RECYCLE_AUTO", $"id={id} {detail} verdict={(send ? "send" : "keep")} reason={why ?? "ok"} lines={_autoLines}/{AutoLineCap}");
     }
@@ -527,12 +556,13 @@ internal sealed class RecycleFeature
 
         if (_waitId != 0)
         {
-            bool exists = Present(_waitId, out _);
+            bool exists = Present(_waitId, out var pending) &&
+                MatchesBatch(_waitId, pending, _cupIds.Contains(_waitId), out _);
             if (exists && now < _waitUntil) return;
             if (exists)
             {
                 _unconfirmed++;
-                if (_timed) _itemBackoff[_waitId] = now + 10f;
+                if (_timed) _itemBackoff[_waitId] = (_batch[_waitId], now + 10f);
             }
             else { _confirmed++; _autoSeen.Remove(_waitId); _itemBackoff.Remove(_waitId); }
             _waitId = 0;
@@ -549,7 +579,7 @@ internal sealed class RecycleFeature
         float d = _dist[_idx++];
         string why = "gone";
         bool cup = _cupIds.Contains(id);
-        if (!Present(id, out var o) || o.ObjectID != id ||
+        if (!Present(id, out var o) || o.ObjectID != id || !MatchesBatch(id, o, cup, out why) ||
             (cup ? !CupStillOk(o, out why) : !DropStillOk(o, id, out why)))
         {
             _skippedLate++;
@@ -567,27 +597,40 @@ internal sealed class RecycleFeature
             _waitUntil = now + ConfirmSeconds;
             if (_discard && _scrollIds.Contains(id)) _autoThisLevel++;
         }
-        else { _failed++; if (_timed) _itemBackoff[id] = now + 10f; }
+        else { _failed++; if (_timed) _itemBackoff[id] = (_batch[id], now + 10f); }
         _nextAt = now + GapSeconds;
+    }
+
+    private bool MatchesBatch(int id, NewPlayerObject o, bool npc, out string why)
+    {
+        why = "replaced";
+        return _batch.TryGetValue(id, out var expected) && expected.Valid && Identity.Read(o, npc) == expected;
     }
 
     private bool DropStillOk(NewPlayerObject o, int id, out string why)
     {
         if (!Recyclable(o, out why)) return false;
         bool scroll = _scrollIds.Contains(id);
-        if (scroll && _discard) return AutoStillOk(o, out why);
         float radius = Settings.RecycleRadius.Value;
-        if (!float.IsFinite(radius) || (radius > 0f && (!TryHeroPos(out var hero) || !InRadius(o, hero, radius, out _))))
+        if (!float.IsFinite(radius) || radius < 0f || (radius > 0f && (!TryHeroPos(out var hero) || !InRadius(o, hero, radius, out _))))
         { why = "out-of-range"; return false; }
         int ft = (int)o.FightType;
         if (scroll)
         {
+            if (_discard)
+            {
+                float delay = Settings.AutoDiscardDelay.Value;
+                if (!float.IsFinite(delay) || !_autoSeen.TryGetValue(id, out var seen) ||
+                    Now() - seen.First < Math.Clamp(delay, 0.5f, 10f))
+                { why = "grace"; return false; }
+                return AutoStillOk(o, out why);
+            }
             if (!IsScrollFt(ft) || (_timed && ProtectedScroll(o))) { why = "protected"; return false; }
             return ScrollStillOk(o, out why);
         }
         if (EspTables.DropKindOf(ft, o.Shape) != DropKind.Weapon)
         { why = "changed-kind"; return false; }
-        if (_timed && (!Settings.RecycleTimerWeapons.Value || !global::HeroCtrlMgr.CheckCanRecovery(id)))
+        if ((_timed && !Settings.RecycleTimerWeapons.Value) || !global::HeroCtrlMgr.CheckCanRecovery(id))
         { why = "weapon-off-or-ineligible"; return false; }
         return true;
     }
@@ -599,8 +642,7 @@ internal sealed class RecycleFeature
         try
         {
             var dict = NewPlayerManager.PlayerDict;
-            if (dict == null || !dict.ContainsKey(id)) return false;
-            o = dict[id];
+            if (dict == null || !dict.TryGetValue(id, out o)) return false;
             return o != null && GameApi.Alive(o);
         }
         catch { o = null; return false; }
@@ -657,7 +699,7 @@ internal sealed class RecycleFeature
                 : grade == 1 && level == 2 ? "normal-only"
                 : "other";
             detail = $"sid={sid} level={level} grade={grade} tip={tip}";
-            if (sid == 0 || grade < 0) { why = "scroll-unreadable"; return false; }
+            if (sid <= 0 || grade < 0 || (level != 1 && level != 2)) { why = "scroll-unreadable"; return false; }
             if (!global::HeroCtrlMgr.CheckCanRecovery(o.ObjectID)) { why = "scroll-no-recovery"; return false; }
             if (!Settings.RecycleScrollsOwnedOnly.Value) return true;
             if (tip != "owned") { why = "scroll-" + tip; return false; }
@@ -677,7 +719,8 @@ internal sealed class RecycleFeature
             if (equip == null) return -1;
             if (!equip.ContainsKey(sid)) return 0;
             var r = equip[sid];
-            return r != null ? r.CurGrade : -1;
+            int grade = r != null ? r.CurGrade : -1;
+            return grade is 1 or 2 ? grade : -1;
         }
         catch { return -1; }
     }
@@ -736,7 +779,8 @@ internal sealed class RecycleFeature
             if (npc == null || !GameApi.Alive(npc)) { why = "cup-unreadable"; return false; }
             int npcType = npc.NpcType, itype = (int)npc.InteractType, istat = (int)npc.InteractStatus;
             detail = $"ft={ft} stype={stype} npcType={npcType} itype={itype} istat={istat}";
-            if (npcType != FtExchangeCup || (stype >= 0 && stype != FtExchangeCup)) { why = "cup-type-mismatch"; return false; }
+            if (npc.ObjectID != o.ObjectID || npc.SID != o.SID || npcType != FtExchangeCup ||
+                (stype >= 0 && stype != FtExchangeCup)) { why = "cup-type-mismatch"; return false; }
             if (istat == StatusDone) { why = "cup-done"; return false; }
             if (itype != StatusAllow || istat != 1) { why = "cup-forbid"; return false; }
             if (global::NpcManager.IsNotRecycleGoldenCup(npcType)) { why = "cup-no-recycle"; return false; }
@@ -763,7 +807,8 @@ internal sealed class RecycleFeature
     {
         int id = box.ObjectID;
         if (_boxes.Count >= 8 || !LocalRun.Solo()) return;
-        if (_timed && _boxBackoff.TryGetValue(id, out var backoff) && now < backoff.Until)
+        if (_timed && _boxBackoff.TryGetValue(id, out var backoff) && now < backoff.Until &&
+            backoff.Object == Identity.Read(box, true))
         {
             // If a far attempt failed, let one close attempt run immediately.
             var tr = box.gameTrans;
@@ -771,7 +816,9 @@ internal sealed class RecycleFeature
         }
         bool ok = GoldenBoxCheck(box, ft, hasHero, hero, out string why, out string detail);
         if (why != "box-not-golden" && (ok || !_timed)) BoxLine(detail, ok, why);
-        if (ok) _boxes.Enqueue((id, box.SID, ft));
+        if (!ok) return;
+        var identity = Identity.Read(box, true);
+        if (identity.Valid && _batch.TryAdd(id, identity)) _boxes.Enqueue((id, box.SID, ft));
     }
 
     // Serialize box requests ahead of drops. Only a matching open state is an
@@ -782,6 +829,7 @@ internal sealed class RecycleFeature
         var target = _boxes.Peek();
         if (!Present(target.Id, out var box) || box.SID != target.Sid || (int)box.FightType != target.Type)
             return FinishBox(now, "gone", false);
+        if (!MatchesBatch(target.Id, box, true, out _)) return FinishBox(now, "replaced", false);
         var npc = box.NPCOPCom;
         if (npc == null || !GameApi.Alive(npc) || npc.ObjectID != target.Id ||
             npc.SID != target.Sid || npc.NpcType != target.Type)
@@ -828,7 +876,7 @@ internal sealed class RecycleFeature
         var box = _boxes.Dequeue();
         string reach = _prepareAt > 0 ? LocalLogic.GoalBox.Result : "normal";
         LocalLogic.GoalBox.Release();
-        if (!confirmed && (_tries > 0 || _prepareAt > 0)) _boxBackoff[box.Id] = (now + 20f, _prepareAt > 0);
+        if (!confirmed && (_tries > 0 || _prepareAt > 0)) _boxBackoff[box.Id] = (_batch[box.Id], now + 20f, _prepareAt > 0);
         else if (confirmed) _boxBackoff.Remove(box.Id);
         if (_tries > 0 || confirmed)
         {
@@ -967,7 +1015,7 @@ internal sealed class RecycleFeature
             if (o == null) continue;
             int id, ft;
             try { id = o.ObjectID; ft = (int)o.FightType; } catch { continue; }
-            if (id <= 0 || !IsGoldenCupFt(ft) || _seenCups.Contains(id) || (_timed && Cooling(id, now))) continue;
+            if (id <= 0 || !IsGoldenCupFt(ft) || _seenCups.Contains(id) || (_timed && Cooling(id, o, true, now))) continue;
             if (QueueCup(o, ft, true)) _newCups++;
         }
     }
@@ -980,7 +1028,9 @@ internal sealed class RecycleFeature
         // An exchange cup can be present but hidden or not yet initialized. Retry it
         // on the next poll. A normal goblet is never a candidate.
         if (ft != FtExchangeCup) _seenCups.Add(id);
-        if (!ok || _ids.Count >= MaxItems || !_seenCups.Add(id)) return false;
+        if (!ok || _ids.Count >= MaxItems) return false;
+        var identity = Identity.Read(o, true);
+        if (!identity.Valid || !_seenCups.Add(id) || !_batch.TryAdd(id, identity)) return false;
         _ids.Add(id);
         _dist.Add(-1f);
         _cupIds.Add(id);
@@ -1023,7 +1073,7 @@ internal sealed class RecycleFeature
             $"skippedLate={_skippedLate} reason={reason} ms={ms:F0}" + (_timed ? " mode=timer" : ""));
         EndBoxes();
         _timed = _discard = false;
-        _ids.Clear(); _dist.Clear(); _cupIds.Clear(); _scrollIds.Clear(); _seenCups.Clear();
+        _ids.Clear(); _dist.Clear(); _batch.Clear(); _cupIds.Clear(); _scrollIds.Clear(); _seenCups.Clear();
         _idx = 0;
         _waitId = 0;
     }

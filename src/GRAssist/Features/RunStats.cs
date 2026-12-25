@@ -44,6 +44,8 @@ internal static class RunStats
     private static long _nextRead, _nextPoll, _nextSummary;
     private static string _gateLogged;
     private static int _hero;
+    private static int _level = -1;
+    private static long _lastDisplay = -1;
     private static long _polls, _pollErr, _replies;
     private static int _summaries, _layerLines;
 
@@ -75,23 +77,36 @@ internal static class RunStats
     {
         try
         {
-            bool dmgOn = Settings.Enabled.Value && Settings.StatusHudTotalDamage.Value;
-            bool recOn = Settings.Enabled.Value && Settings.StatusHudRecycle.Value;
-            string gate = (dmgOn ? "dmg" : "-") + "/" + (recOn ? "recycle" : "-");
+            bool show = Settings.Enabled.Value && Settings.StatusHud.Value && Plugin.InLevel;
+            bool dmgOn = show && Settings.StatusHudTotalDamage.Value;
+            bool recOn = show && Settings.StatusHudRecycle.Value;
+            string gate = dmgOn ? (recOn ? "dmg/recycle" : "dmg/-") : (recOn ? "-/recycle" : "-/-");
             if (gate != _gateLogged)
             {
                 _gateLogged = gate;
+                _nextRead = 0;
                 Plugin.Heartbeat("TOTAL_DMG", "gate " + gate + " poll=" + PollMs + "ms read=" + ReadMs + "ms");
             }
-            if ((!dmgOn && !recOn) || !Plugin.InLevel) return;
+            if (!dmgOn && !recOn)
+            {
+                if (_hero != 0) Reset(0);
+                return;
+            }
+            if (_level != Plugin.LevelEpoch)
+            {
+                _level = Plugin.LevelEpoch;
+                _owner = 0;
+                _nextProbe = _nextRead = 0;
+                _probes = 0;
+            }
 
             long now = Environment.TickCount64;
             if (now < _nextRead) return;
             _nextRead = now + ReadMs;
 
             int hero = HeroId();
-            if (hero <= 0) return;
-            if (hero != _hero) { _hero = hero; _server = -1; _shown = 0; _layers = -1; _layerSid = -1; _owner = 0; }
+            if (hero <= 0) { if (_hero != 0) Reset(0); return; }
+            if (hero != _hero) Reset(hero);
 
             if (dmgOn)
             {
@@ -101,6 +116,23 @@ internal static class RunStats
             if (recOn) ReadLayers(now);
         }
         catch (Exception e) { Plugin.HeartbeatThrottled("TOTAL_DMG_ERR", e.GetType().Name + ": " + e.Message, 5.0); }
+    }
+
+    private static void Reset(int hero)
+    {
+        _hero = hero;
+        _server = _lastDisplay = -1;
+        _rawAnchor = DpsMeter.RawTotal;
+        _shown = 0;
+        _layers = _layerSid = -1;
+        _owner = 0;
+        _nextProbe = 0;
+        Volatile.Write(ref _damage, 0);
+        Volatile.Write(ref _layersPub, 0);
+        _damageText = "总伤害 0";
+        _damageTextEn = "Total damage 0";
+        _recycleText = "回收增益 0层";
+        _recycleTextEn = "Recycle stacks 0";
     }
 
     /// <summary>The hold-C request (s2cnetwar.C2GSTeamDamage, no arguments), inside HookGuard.BeginGameCall.</summary>
@@ -148,8 +180,12 @@ internal static class RunStats
         _shown = shown;
         Volatile.Write(ref _damage, shown);
         long display = DamageCaps.Display(shown);
-        _damageText = "总伤害 " + DpsMeter.Cn(display);
-        _damageTextEn = "Total damage " + UiLanguage.EnglishNumber(display);
+        if (_lastDisplay != display)
+        {
+            _lastDisplay = display;
+            _damageText = "总伤害 " + DpsMeter.Cn(display);
+            _damageTextEn = "Total damage " + UiLanguage.EnglishNumber(display);
+        }
 
         if (now >= _nextSummary)
         {
@@ -195,9 +231,11 @@ internal static class RunStats
         else if (now >= _nextProbe && _probesTotal < ProbeTotalMax)
         {
             if (Plugin.LevelEpoch != _probeEpoch) { _probeEpoch = Plugin.LevelEpoch; _probes = 0; }
-            if (_probes >= ProbeMax) return;
-            _nextProbe = now + ProbeMs;
-            Probe();
+            if (_probes < ProbeMax)
+            {
+                _nextProbe = now + ProbeMs;
+                Probe();
+            }
         }
         if (n < 0) n = 0;
         if (n != _layers || sid != _layerSid)

@@ -199,6 +199,19 @@ internal static class NativeInput
     // AutoFireFeature's own `_firing` belief (e.g. if a release send failed and left the OS button down).
     private static bool _leftDown;
     private static float _leftDownSince;
+    private static float _leftUpAt = -99f;
+
+    // Do not feed a simulated trigger press back into a Mouse0 bind. This also
+    // covers the one or two frames before Unity observes an asynchronous release.
+    public static bool LeftSynthetic
+    {
+        get
+        {
+            if (_leftDown) return true;
+            try { return UnityEngine.Time.realtimeSinceStartup - _leftUpAt < RightSettleS; }
+            catch { return false; }
+        }
+    }
 
     /// <summary>v0.14.0 (C): true while we believe the synthetic left button is held down.</summary>
     public static bool LeftIsDown => _leftDown;
@@ -219,7 +232,12 @@ internal static class NativeInput
         else { try { mouse_event(flag, 0, 0, 0, (UIntPtr)InputTag); ok = true; } catch { ok = false; } }
         if (ok)
         {
-            if (down && !_leftDown) _leftDownSince = UnityEngine.Time.realtimeSinceStartup;
+            try
+            {
+                if (down && !_leftDown) _leftDownSince = UnityEngine.Time.realtimeSinceStartup;
+                if (!down) _leftUpAt = UnityEngine.Time.realtimeSinceStartup;
+            }
+            catch { }
             _leftDown = down;
         }
         return ok;
@@ -302,6 +320,7 @@ internal static class NativeInput
     public static void HandOverLeft()
     {
         _leftDown = false;
+        try { _leftUpAt = UnityEngine.Time.realtimeSinceStartup; } catch { }
     }
 
     /// <summary>

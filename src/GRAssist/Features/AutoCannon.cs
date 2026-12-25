@@ -128,12 +128,13 @@ internal static class AutoCannon
         {
             var o = kv.Value;
             if (o == null) continue;
-            float d = hasHero ? Dist(o, hero) : -1f;
             var bn = o.NPCOPCom;
             if (bn != null && bn.TryCast<global::OCNpc.OCCannonNpc>() != null)
             {
+                float d = hasHero ? Dist(o, hero) : -1f;
                 cannons++;
-                Seen(o, "cannon", d, $"itype={(int)bn.InteractType} istat={(int)bn.InteractStatus} type={bn.NpcType} reach={Fmt(Reach(bn))}");
+                if (_seen.Count < SeenCap && !_seen.Contains(o.ObjectID))
+                    Seen(o, "cannon", d, $"itype={(int)bn.InteractType} istat={(int)bn.InteractStatus} type={bn.NpcType} reach={Fmt(Reach(bn))}");
                 // v0.44.1: no InteractType / InteractStatus / GetCanOp filter - OCCannonNpc.OP gates on HaveCannonkey
                 // alone (C11), and the cannon sits at INTERACT_STATUS_DONE (2) after its first shot.
                 if (cannon == null || (d >= 0f && d < cannonDist)) { cannon = o; cannonDist = d; }
@@ -142,8 +143,10 @@ internal static class AutoCannon
             var dr = o.DropOPCom;
             if (dr != null && dr.TryCast<global::OCDrop.OCDropKeyItem>() != null)
             {
+                float d = hasHero ? Dist(o, hero) : -1f;
                 shells++;
-                Seen(o, "shell", d, $"canOp={(dr.IsCanOP ? 1 : 0)} picked={(dr.IsPickUp ? 1 : 0)}");
+                if (_seen.Count < SeenCap && !_seen.Contains(o.ObjectID))
+                    Seen(o, "shell", d, $"canOp={(dr.IsCanOP ? 1 : 0)} picked={(dr.IsPickUp ? 1 : 0)}");
                 if (_gaveUp.Contains(o.ObjectID) || !dr.IsCanOP || dr.IsPickUp) continue;
                 if (shell == null || (d >= 0f && d < shellDist)) { shell = o; shellDist = d; }
             }

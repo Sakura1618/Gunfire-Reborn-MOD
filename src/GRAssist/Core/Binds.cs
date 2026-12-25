@@ -55,7 +55,7 @@ internal static class Binds
         }
         if (n.StartsWith("mouse", StringComparison.Ordinal) && int.TryParse(n.Substring(5), out var mi) && mi >= 0 && mi <= 6)
             return new Parsed(Kind.Mouse, mouse: mi);
-        if (Enum.TryParse(token.Trim(), true, out KeyCode kc) && kc != KeyCode.None)
+        if (Enum.TryParse(token.Trim(), true, out KeyCode kc) && kc != KeyCode.None && Enum.IsDefined(typeof(KeyCode), kc))
             return new Parsed(Kind.Key, kc);
         return new Parsed(Kind.None);
     }
@@ -140,30 +140,42 @@ internal static class Binds
     // would start by itself and a Toggle would flip. While the right button is (or just was) ours, Mouse1 follows the
     // PLAYER's button from the native WndProc classifier instead; otherwise Unity, exactly as before.
     private static int _physFrame = -1;
-    private static bool _physNow, _physPrev;
+    private static bool _physNow, _physPrev, _leftNow, _leftPrev;
 
     /// <summary>v0.37.5: sample the player's physical right button once per frame (the edge needs the previous frame).
     /// Called by the trigger every tick and lazily by the reads below.</summary>
-    internal static void SamplePhysicalRight()
+    internal static void SamplePhysicalButtons()
     {
         int f = Time.frameCount;
         if (f == _physFrame) return;
         _physFrame = f;
         _physPrev = _physNow;
+        _leftPrev = _leftNow;
+        _leftNow = ImGuiBackend.PhysicalLeftDown() == 1;
         _physNow = ImGuiBackend.PhysicalRightDown() == 1;
     }
 
     private static bool MouseHeld(int button)
     {
+        if (button == 0 && NativeInput.LeftSynthetic)
+        {
+            SamplePhysicalButtons();
+            return _leftNow;
+        }
         if (button != 1 || !NativeInput.RightSynthetic) return Input.GetMouseButton(button);
-        SamplePhysicalRight();
+        SamplePhysicalButtons();
         return _physNow;
     }
 
     private static bool MouseEdge(int button)
     {
+        if (button == 0 && NativeInput.LeftSynthetic)
+        {
+            SamplePhysicalButtons();
+            return _leftNow && !_leftPrev;
+        }
         if (button != 1 || !NativeInput.RightSynthetic) return Input.GetMouseButtonDown(button);
-        SamplePhysicalRight();
+        SamplePhysicalButtons();
         return _physNow && !_physPrev;
     }
 
@@ -175,8 +187,9 @@ internal static class Binds
     /// </summary>
     internal static bool Trigger(string token, string mode, ref bool latch)
     {
-        if (Parse(token).Kind == Kind.Always) { latch = false; return true; }
-        bool toggle = mode != null && mode.Length > 0 && (mode.TrimStart()[0] == 't' || mode.TrimStart()[0] == 'T');
+        var kind = Parse(token).Kind;
+        if (kind == Kind.None || kind == Kind.Always) { latch = false; return kind == Kind.Always; }
+        bool toggle = string.Equals(mode?.Trim(), "Toggle", StringComparison.OrdinalIgnoreCase);
         if (!toggle) { latch = false; return Down(token); }
         if (DownEdge(token)) latch = !latch;
         return latch;

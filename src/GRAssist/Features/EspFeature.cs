@@ -22,6 +22,10 @@ internal sealed class EspFeature
 {
     private readonly HashSet<int> _seen = new();   // v0.5.0: entity ids already drawn this frame
     private int _dedup;
+    // One main-thread snapshot. GetMonsters builds another List from PlayerDict on
+    // every call in 27663057. Keep enemy-first draw priority with reusable lists.
+    private readonly List<NewPlayerObject> _enemies = new(48);
+    private readonly List<(NewPlayerObject Obj, EspCategory Category)> _objects = new(128);
     private int _drawnLast;
     private bool _collectLogged;
     private readonly Dictionary<EspCategory, int> _catCounts = new();
@@ -38,14 +42,11 @@ internal sealed class EspFeature
     private float _npcProbeNext;   // v0.22.0: ESP_NPC shop probe (one line / 2 s, log only)
 
     // ---- v0.23.0: hide an NPC after its first interaction (InteractStatus == 2) ----------------------
-    // Sticky per ObjectID for the rest of the level (cleared on a Plugin.LevelEpoch change), bounded, and
+    // Sticky per live NPC instance within the current level, bounded, and
     // fail-open on every read error. Only EspCategory.Npc entities go through this path - chests/portals keep
     // using SkipOpenedChest. Evidence: docs/evidence/npc-ui-evidence.md 3.
-    private readonly HashSet<int> _npcDone = new();
-    private int _npcDoneEpoch = -1;
     private int _npcDoneLines;                  // ESP_NPC_DONE session cap (~200 lines)
     private float _npcDoneNext;                 // ESP_NPC_DONE 5 s throttle
-    private const int NpcDoneMax = 256;
 
     // ---- v0.23.0: per-group drop counts for the ESP_DRAWN dropGroups=[...] field ---------------------
     private readonly Dictionary<DropKind, int> _dropCounts = new();
@@ -66,7 +67,9 @@ internal sealed class EspFeature
     // under one drop) and per item SID (one dataclass lookup per distinct item for the whole session).
     private sealed class DropIdent
     {
-        public int Sid, Shape, ItemSid;
+        public int Sid, Shape, ItemSid, FightType;
+        public IntPtr Ptr;
+        public float RetryAt;
         public string Name;
     }
     private readonly Dictionary<int, DropIdent> _dropIdent = new();
@@ -93,20 +96,20 @@ internal sealed class EspFeature
     private static readonly Regex TagPrefix = new(@"^#[A-Za-z0-9_]+#", RegexOptions.Compiled);
     private const int TagStripPasses = 4;          // "#NT#""#S1#"... - a handful of leading tags at most
 
-    // One cache entry per entity. The classification, the chest-component verdict and the interact state are
-    // ALL reflection-backed, so each is computed once per entity (keyed by ObjectID, invalidated when
-    // sid/shape change, cleared on a level change) instead of every frame.
+    // Immutable component identity and dynamic interaction state have different lifetimes.
     private sealed class EntCache
     {
         public int Sid, Shape, Ft;
-        public bool ChestCom;        // NPCOPCom is one of the *Box NPCs (OCItemBoxNpc & co)
-        public ChestState St;        // the ReadChest result (InteractStatus/Type/IsAniOpen/Opened)
-        public bool Probed;          // ChestCom / St filled
+        public IntPtr Ptr, NpcPtr;
+        public bool ChestCom, NpcDone;
+        public string Label, Base, Tag;
+        public int Metres;
     }
     private readonly Dictionary<int, EntCache> _ent = new();
     private int _entEpoch = -1;
     private const int EntCacheMax = 1024;
     private int _namedThisFrame;                  // ESP_COST named=<labels resolved this frame>
+    private readonly System.Diagnostics.Stopwatch _collectCost = new();
     private float _costNext;                      // ESP_COST 1 s throttle
     private int _mismatchLines;                   // ESP_DROP_MISMATCH session cap (<= 20)
     private float _mismatchNext;                  // ESP_DROP_MISMATCH 5 s throttle
@@ -127,6 +130,7 @@ internal sealed class EspFeature
     {
         public Vector3 Pos;
         public float Height;
+        public IntPtr Instance;
         public int Sid, Shape, Ft;
         public float LastSeen;
         public bool Gone;
@@ -200,8 +204,12 @@ internal sealed class EspFeature
     internal void CollectWorld(Camera cam)
     {
         _boneBuild.Clear();
+        _enemies.Clear();
+        _objects.Clear();
         CollectImGui(cam);
         CollectSkeleton(cam);
+        _enemies.Clear();
+        _objects.Clear();
         var marks = CollectAimCircle(cam);
         lock (_sharedLock)
         {
@@ -248,7 +256,9 @@ internal sealed class EspFeature
         public int Id;             // renderer instance id (identity)
         public IntPtr RootPtr;     // v0.20.2: native pointer of the entity root the bones were read from
         public Transform[] Bones;
-        public int[] Parent;       // index into Bones, -1 = the parent is not part of the mesh's bone set
+        public int[] Parent;
+        public Vector3[] ScreenPoints;
+        public bool[] Projected;       // index into Bones, -1 = the parent is not part of the mesh's bone set
         public byte[] Depth;       // chain depth, for the OnlyMajorBones filter
         public bool[] Skip;        // v0.13.3: prop/cloth/weapon/ik/helper bone - never drawn, never bridged
         public bool[] Keep;        // v0.13.3: keep-list (head) - exempt from the depth filter
@@ -314,7 +324,8 @@ internal sealed class EspFeature
             if (_boneEpoch != Plugin.LevelEpoch)
             {
                 _boneEpoch = Plugin.LevelEpoch;
-                _boneCache.Clear();   // v0.20.2: cached Transform[] never survives a scene change
+                _boneCache.Clear();
+                _boneNamed.Clear();   // v0.20.2: cached Transform[] never survives a scene change
             }
             _boneBuild.Clear();
             _boneSeen.Clear();
@@ -332,19 +343,8 @@ internal sealed class EspFeature
             float now = Time.realtimeSinceStartup;
             Vector3 camPos = cam.transform.position;
 
-            var monsters = NewPlayerManager.GetMonsters();
-            if (monsters != null)
-                for (int i = 0; i < monsters.Count && _boneEnemies < maxEnemies; i++)
-                    SkeletonOne(monsters[i], cam, camPos, range, visibleOnly, majorOnly, col, now);
-
-            var dict = NewPlayerManager.PlayerDict;
-            if (dict != null)
-                foreach (var kv in dict)
-                {
-                    if (_boneEnemies >= maxEnemies) break;
-                    SkeletonOne(kv.Value, cam, camPos, range, visibleOnly, majorOnly, col, now);
-                }
-
+            for (int i = 0; i < _enemies.Count && _boneEnemies < maxEnemies; i++)
+                SkeletonOne(_enemies[i], cam, camPos, range, visibleOnly, majorOnly, col, now);
 
             // drop the cache for enemies that are no longer drawn (left range / off screen / died / despawned)
             if (_boneCache.Count > 0)
@@ -355,12 +355,12 @@ internal sealed class EspFeature
             }
 
             _boneWatch.Stop();
-            Plugin.HeartbeatThrottled("SKELETON",
+            if (Plugin.ShouldLog("SKELETON", 5.0)) Plugin.Heartbeat("SKELETON",
                 "enemies=" + _boneEnemies + " bones=" + _boneTotal + " drawn=" + _boneSegsDrawn +
                 " ms=" + _boneWatch.Elapsed.TotalMilliseconds.ToString("F2") +
                 " cacheHits=" + _boneCacheHits + " rebuilds=" + _boneRebuilds +
                 " range=" + range.ToString("F0") + "m visibleOnly=" + (visibleOnly ? "1" : "0") +
-                " majorOnly=" + (majorOnly ? "1" : "0"), 5.0);
+                " majorOnly=" + (majorOnly ? "1" : "0"));
         }
         catch (Exception e) { _boneBuild.Clear(); Plugin.HeartbeatThrottled("SKELETON_ERR", e.GetType().Name + ": " + e.Message, 5.0); }
     }
@@ -369,10 +369,13 @@ internal sealed class EspFeature
         bool majorOnly, uint col, float now)
     {
         if (o == null) return;
-        try { if (Cat(o) != EspCategory.Enemy) return; } catch { return; }
-        int id = 0;
-        try { id = o.ObjectID; } catch { }
-        if (id == 0) return;
+        int id;
+        try
+        {
+            id = o.ObjectID;
+            if (id == 0 || !_boneSeen.Add(id)) return;
+        }
+        catch { return; }
         // v0.13.3: use the SAME anchor the ESP boxes use (centerPointTrans, else gameTrans). o.gameTrans.position
         // turned out to report ~10 km for some monsters (SKELETON_SKIP reason=range dist=10003.0m), which made
         // the range/visibility gates reject them (enemies=0) while their BONE positions were perfectly sane.
@@ -400,11 +403,11 @@ internal sealed class EspFeature
                 " extent=" + cache.Extent.ToString("F2") + "m renderer='" + cache.Name + "'");
             return;
         }
-        _boneSeen.Add(id);
         _boneEnemies++;
         int n = cache.Bones.Length;
         // v0.13.3: bones= reports the bones that survive the prop/cloth filter, so it drops with the filter.
         _boneTotal += n - cache.Dropped;
+        Array.Clear(cache.Projected, 0, n);
         for (int i = 0; i < n; i++)
         {
             int p = cache.Parent[i];
@@ -415,14 +418,7 @@ internal sealed class EspFeature
             // v0.13.3: a prop/cloth/weapon/ik/helper bone is not part of the figure - skip its segment.
             if (cache.Skip[i] || cache.Skip[p]) continue;
             if (majorOnly && cache.Depth[i] > 6 && !cache.Keep[i]) continue;
-            var a = cache.Bones[p];
-            var b = cache.Bones[i];
-            if (a == null || b == null) continue;
-            Vector3 wa, wb;
-            try { wa = a.position; wb = b.position; } catch { continue; }
-            var pa = cam.WorldToScreenPoint(wa);
-            var pb = cam.WorldToScreenPoint(wb);
-            if (pa.z <= 0f || pb.z <= 0f) continue;
+            if (!ProjectBone(cache, p, cam, out var pa) || !ProjectBone(cache, i, cam, out var pb)) continue;
             if (!OnScreenPx(pa) && !OnScreenPx(pb)) continue;
             if (_boneBuild.Count >= MaxBoneSegs) return;
             // v0.13.2 CRITICAL: Unity's WorldToScreenPoint is BOTTOM-left origin, ImGui's draw list is
@@ -435,16 +431,20 @@ internal sealed class EspFeature
                 X0 = pa.x * _boneSx, Y0 = y0, X1 = pb.x * _boneSx, Y1 = y1, Col = col,
             });
             _boneSegsDrawn++;
-            // v0.13.2: one projection line per enemy (throttled) so the spaces can be compared directly.
-            if (i == 0)
-                if (Plugin.ShouldLog("SKELETON_DBG", 10.0))
-                    Plugin.Heartbeat("SKELETON_DBG", "id=" + id + " bone='" + SafeName(b) + "' world=(" +
-                    wa.x.ToString("F1") + "," + wa.y.ToString("F1") + "," + wa.z.ToString("F1") + ") screen=(" +
-                    pa.x.ToString("F0") + "," + pa.y.ToString("F0") + "," + pa.z.ToString("F1") + ") flipped=(" +
-                    (pa.x * _boneSx).ToString("F0") + "," + y0.ToString("F0") + ") camPos=(" +
-                    cam.transform.position.x.ToString("F1") + "," + cam.transform.position.y.ToString("F1") + "," +
-                    cam.transform.position.z.ToString("F1") + ") scale=(" + _boneSx.ToString("F2") + "," + _boneSy.ToString("F2") + ")");
         }
+    }
+
+    private static bool ProjectBone(BoneCache cache, int index, Camera cam, out Vector3 point)
+    {
+        if (!cache.Projected[index])
+        {
+            var t = cache.Bones[index];
+            try { cache.ScreenPoints[index] = t == null ? default : cam.WorldToScreenPoint(t.position); }
+            catch { cache.ScreenPoints[index] = default; }
+            cache.Projected[index] = true;
+        }
+        point = cache.ScreenPoints[index];
+        return point.z > 0f && Ballistics.Finite(point);
     }
 
     private static BoneCache GetBoneCache(int id, NewPlayerObject o, float now)
@@ -467,25 +467,27 @@ internal sealed class EspFeature
             if (arr == null || arr.Length == 0) { if (c != null) _boneCache.Remove(id); return null; }
             SkinnedMeshRenderer smr = null;
             int bestBones = -1;
-            var sb = new System.Text.StringBuilder();
+            var sb = Plugin.ShouldLog("SKELETON_CAND", 10.0) ? new System.Text.StringBuilder() : null;
             for (int i = 0; i < arr.Length; i++)
             {
                 var r = arr[i];
                 if (r == null) continue;
                 int bn = 0;
                 try { var bb = r.bones; bn = bb == null ? 0 : bb.Length; } catch { }
-                if (sb.Length < 400)
+                if (sb != null && sb.Length < 400)
                     sb.Append(" [").Append(i).Append("] name='").Append(SafeName(r)).Append("' bones=").Append(bn).Append(';');
                 if (bn > bestBones) { bestBones = bn; smr = r; }
             }
             if (smr == null || bestBones <= 0) { if (c != null) _boneCache.Remove(id); return null; }
-            if (Plugin.ShouldLog("SKELETON_CAND", 10.0))
+            if (sb != null)
                 Plugin.Heartbeat("SKELETON_CAND", "id=" + id + " renderers=" + arr.Length + " picked='" +
                 SafeName(smr) + "' bones=" + bestBones + " candidates:" + sb);
 
             int ident = 0;
             try { ident = smr.GetInstanceID(); } catch { }
-            if (c != null && ident != 0 && c.Id == ident) { c.NextValidate = now + 2f; return c; }
+            if (c != null && ident != 0 && c.Id == ident && c.RootPtr == rootPtr &&
+                c.Bones != null && c.Bones.Length == bestBones && GameApi.Alive(c.Bones[0]))
+            { c.NextValidate = now + 2f; return c; }
 
             var bones = smr.bones;
             if (bones == null || bones.Length == 0) { if (c != null) _boneCache.Remove(id); return null; }
@@ -567,6 +569,7 @@ internal sealed class EspFeature
             }
             catch { }
             var nc = new BoneCache { Id = ident, RootPtr = rootPtr, Bones = bones, Parent = parent, Depth = depth,
+                ScreenPoints = new Vector3[bones.Length], Projected = new bool[bones.Length],
                 Skip = skip, Keep = keep, Dropped = dropped, NonBiped = nonBiped, Biped = biped, Orphans = orphans,
                 NextValidate = now + 2f, Extent = ext, Name = SafeName(smr) };
             _boneCache[id] = nc;
@@ -575,7 +578,7 @@ internal sealed class EspFeature
             // v0.13.3: name the picked renderer's bones ONCE per mesh (identity key), and report what the
             // prop/cloth filter dropped and how many orphans were skipped. These three lines are the evidence
             // for the filter, so they are emitted exactly once per mesh, not per rebuild.
-            if (_boneNamed.Add(id + "|" + nc.Name))
+            if (_boneNamed.Count < 128 && _boneNamed.Add(id + "|" + nc.Name))
             {
                 Plugin.Heartbeat("SKELETON_BONES",
                     "id=" + id + " n=" + bones.Length + " names=[" + nameList.ToString().Trim() + "]");
@@ -668,21 +671,37 @@ internal sealed class EspFeature
     /// <summary>Main thread: geometry + classification for one entity -> one ImGui primitive.
     /// v0.17.0: the boxes/labels/lines/distance switches are PER GROUP - the Enemy category uses the
     /// <c>EspEnemy*</c> set, every other category the <c>EspItem*</c> set.</summary>
-    private bool Emit(NewPlayerObject o, Camera cam, float lx, float ly, float sx, float sy)
+    private bool Emit(NewPlayerObject o, EspCategory cat, Camera cam, float lx, float ly, float sx, float sy)
     {
-        if (!Geometry(o, cam, out var rect, out float dist, out var cat)) return false;
-        var col = ColorOf(cat);
+        if (_build.Count >= MaxItems) return false;
         bool enemy = cat == EspCategory.Enemy;
         bool boxes = enemy ? Settings.EspEnemyBoxes.Value : Settings.EspItemBoxes.Value;
         bool lines = enemy ? Settings.EspEnemyLines.Value : Settings.EspItemLines.Value;
         bool labels = enemy ? Settings.EspEnemyLabels.Value : Settings.EspItemLabels.Value;
         bool showDist = enemy ? Settings.EspEnemyDistance.Value : Settings.EspItemDistance.Value;
+        if (!boxes && !lines && !labels) return false;
+        if (!Geometry(o, cam, out var rect, out float dist)) return false;
+        if (SkipOpenedChest(o, cat, cam) || SkipDoneNpc(o, cat, cam)) return false;
+        var col = ColorOf(cat);
         string label = null;
         if (labels)
         {
-            label = RenderText(LabelFor(o, cat));   // v0.30.0: strip #NT#/… at RENDER time
-            label += ScrollAdvisor.LabelTag(o, cat);   // v0.48.0: 秘卷标注 / 怪物秘卷标注 (cached per object, "" when off)
-            if (showDist) label += $" [{dist:F0}m]";
+            string text = RenderText(LabelFor(o, cat));
+            string tag = ScrollAdvisor.LabelTag(o, cat);
+            if (showDist || !string.IsNullOrEmpty(tag))
+            {
+                int metres = showDist ? (int)MathF.Round(dist) : -1;
+                var e = Ent(o.ObjectID, o);
+                if (e.Label == null || e.Base != text || e.Tag != tag || e.Metres != metres)
+                {
+                    e.Base = text;
+                    e.Tag = tag;
+                    e.Metres = metres;
+                    e.Label = showDist ? $"{text}{tag} [{metres}m]" : text + tag;
+                }
+                label = e.Label;
+            }
+            else label = text;
         }
         if (_build.Count < MaxItems)
             _build.Add(new EspItem
@@ -697,13 +716,14 @@ internal sealed class EspFeature
     }
 
     /// <summary>
-    /// Main thread: the same entity walk as <see cref="Draw"/>, but instead of drawing it publishes
-    /// primitives for the ImGui renderer. Emits the identical ESP_DRAWN / ESP_TYPES lines so log-based
-    /// verification keeps working after the migration.
+    /// Main thread. Walk PlayerDict once, then draw enemies first. Skeletons consume
+    /// the same frame's enemy list independently of ESP filters and the box limit.
     /// </summary>
     private void CollectImGui(Camera cam)
     {
-        var cost = System.Diagnostics.Stopwatch.StartNew();   // ESP_COST
+        var cost = _collectCost;
+        cost.Restart();
+        _drawnLast = 0;   // ESP_COST
         int visited = 0;
         _namedThisFrame = 0;
         _build.Clear();
@@ -717,10 +737,10 @@ internal sealed class EspFeature
         }
         try
         {
-            if (!Settings.Enabled.Value || !Settings.EspEnable.Value) return;
-
-
-            int cap = Math.Max(1, Settings.EspMaxDraw.Value);
+            bool drawEsp = Settings.EspEnable.Value;
+            bool bones = Settings.SkeletonEnable.Value && Plugin.InLevel && !Extra.HeroDead;
+            if (!Settings.Enabled.Value || (!drawEsp && !bones)) return;
+            int cap = Math.Clamp(Settings.EspMaxDraw.Value, 1, MaxItems);
             int drawn = 0;
             _catCounts.Clear();
             _dropCounts.Clear();
@@ -732,55 +752,52 @@ internal sealed class EspFeature
             float sy = ImGuiBackend.BbHeight > 0 ? ImGuiBackend.BbHeight / (float)Screen.height : 1f;
             float lx = Screen.width * 0.5f, ly = Screen.height;
 
-            if (Settings.EspEnemies.Value)
-            {
-                var monsters = NewPlayerManager.GetMonsters();
-                if (monsters != null)
-                    for (int i = 0; i < monsters.Count && drawn < cap; i++)
-                    {
-                        var m = monsters[i];
-                        if (m == null) continue;
-                        visited++;
-                        var mcat = Cat(m);
-                        Note(m, mcat);
-                        try { _seen.Add(m.ObjectID); } catch { }
-                        if (mcat != EspCategory.Enemy) continue;
-                        if (!Visible(m, cam)) continue;   // v0.30.0: off-screen = no naming/distance work
-                        if (Emit(m, cam, lx, ly, sx, sy)) drawn++;
-                    }
-            }
-
             var dict = NewPlayerManager.PlayerDict;
             if (dict != null)
             {
                 foreach (var kv in dict)
                 {
-                    if (drawn >= cap) break;
                     var o = kv.Value;
                     if (o == null) continue;
                     visited++;
-                    var cat = Cat(o);
-                    Note(o, cat);
-                    try { if (!_seen.Add(o.ObjectID)) { _dedup++; continue; } } catch { }
-                    if (!Visible(o, cam)) continue;   // v0.30.0: off-screen = no chest/NPC reads, no label
-                    if (SkipOpenedChest(o, cat, cam)) continue;
-                    if (SkipDoneNpc(o, cat, cam)) continue;      // v0.23.0
-                    if (!Wanted(cat)) continue;
-                    if (cat == EspCategory.Drop && !WantedDrop(o)) continue;   // v0.23.0
-                    if (Emit(o, cam, lx, ly, sx, sy)) drawn++;
+                    try
+                    {
+                        int id = o.ObjectID;
+                        if (id != 0 && !_seen.Add(id)) { _dedup++; continue; }
+                        var cat = drawEsp ? Cat(o) : EspTables.Classify((int)o.FightType);
+                        if (drawEsp) Note(o, cat);
+                        if (cat == EspCategory.Enemy)
+                        {
+                            if ((drawEsp && Settings.EspEnemies.Value) || bones) _enemies.Add(o);
+                        }
+                        else if (drawEsp && Wanted(cat)) _objects.Add((o, cat));
+                    }
+                    catch { continue; }
                 }
             }
+            if (!drawEsp) return;
+            if (Settings.EspEnemies.Value)
+            {
+                for (int i = 0; i < _enemies.Count && drawn < cap; i++)
+                    if (Emit(_enemies[i], EspCategory.Enemy, cam, lx, ly, sx, sy)) drawn++;
+            }
+            for (int i = 0; i < _objects.Count && drawn < cap; i++)
+            {
+                var (o, cat) = _objects[i];
+                if (cat == EspCategory.Drop && !WantedDrop(o)) continue;
+                if (Emit(o, cat, cam, lx, ly, sx, sy)) drawn++;
+            }
 
-            _drawnLast = drawn;
             VaultMarkerSweep();
-            EmitVaultMarkers(cam, lx, ly, sx, sy);
-            // v0.33.0 (perf): ShouldLog first - the line calls Monsters()/PlayerDictCount() (game calls) and
+            EmitVaultMarkers(cam, lx, ly, sx, sy, cap);
+            _drawnLast = drawn = _build.Count;
+            // Format the sampled census only when logging. PlayerDictCount() and
             // DropGroups() (allocations), which used to run every frame to be thrown away by the 2 s throttle.
             if (Plugin.ShouldLog("ESP_DRAWN", 2.0))
             Plugin.Heartbeat("ESP_DRAWN",
                 $"enemies={CatCount(EspCategory.Enemy)} chests={CatCount(EspCategory.Chest)} " +
                 $"drops={CatCount(EspCategory.Drop)} dropGroups=[{DropGroups()}] portals={CatCount(EspCategory.Portal)} " +
-                $"other={CatCount(EspCategory.Other)} vault={CatCount(EspCategory.Vault)} npcs={CatCount(EspCategory.Npc)} total={drawn} monsters={Monsters()} playerDict={PlayerDictCount()} " +
+                $"other={CatCount(EspCategory.Other)} vault={CatCount(EspCategory.Vault)} npcs={CatCount(EspCategory.Npc)} total={drawn} monsters={_enemies.Count} playerDict={PlayerDictCount()} " +
                 $"labels={drawn} dedup={_dedup} scale={UiScale.Value:F2} path=imgui");
 
             if (Time.realtimeSinceStartup - _lastTypeCensus >= 10f)
@@ -820,7 +837,8 @@ internal sealed class EspFeature
                 if (cam != null)
                 {
                     float fov = cam.fieldOfView;
-                    if (Settings.AimEnable.Value) radius = ConeRadius(AimFeature.ConeDeg, fov);
+                    if (Settings.AimEnable.Value || (InstantHit.Active && !Eff.SelectAll))
+                        radius = ConeRadius(AimFeature.ConeDeg, fov);
                     // v0.34.1: the two shot-redirect FOVs (静默 / 追踪) as their own rings, while those features are on
                     if (SilentAim.On) silent = ConeRadius(SilentAim.FovDeg, fov);
                     if (BulletTracking.On) track = ConeRadius(BulletTracking.FovDeg, fov);
@@ -843,7 +861,7 @@ internal sealed class EspFeature
     /// be drawn (closed, 89 deg and wider, degenerate camera FOV). A narrow camera FOV is clamped to the screen.</summary>
     private static float ConeRadius(float cone, float fov)
     {
-        if (!(cone > 0f) || cone >= 89f || fov < 5f) return 0f;
+        if (!float.IsFinite(cone) || !float.IsFinite(fov) || cone <= 0f || cone >= 89f || fov < 5f || fov >= 180f) return 0f;
         float h = ImGuiBackend.BbHeight > 0 ? ImGuiBackend.BbHeight : Screen.height;
         float r = Mathf.Tan(cone * Mathf.Deg2Rad) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * h * 0.5f;
         float max = Mathf.Max(ImGuiBackend.BbWidth > 0 ? ImGuiBackend.BbWidth : Screen.width,
@@ -868,15 +886,16 @@ internal sealed class EspFeature
                     float sx = ImGuiBackend.BbWidth > 0 ? ImGuiBackend.BbWidth / (float)Screen.width : 1f;
                     float sy = ImGuiBackend.BbHeight > 0 ? ImGuiBackend.BbHeight / (float)Screen.height : 1f;
                     var pl = cam.WorldToScreenPoint(live);
-                    if (pl.z > 0f)
+                    if (pl.z > 0f && Ballistics.Finite(pl))
                     {
                         marks.AimMarkX = pl.x * sx; marks.AimMarkY = (Screen.height - pl.y) * sy;
                         aimOn = true;
                     }
-                    if (lead.T > 0f && (aim - live).sqrMagnitude > 0.0025f)
+                    if (!(InstantHit.Active && sol.Part == "weak" && sol.LosClear) &&
+                        lead.T > 0f && (aim - live).sqrMagnitude > 0.0025f)
                     {
                         var pa = cam.WorldToScreenPoint(aim);
-                        if (pa.z > 0f)
+                        if (pa.z > 0f && Ballistics.Finite(pa))
                         {
                             marks.LeadMarkX = pa.x * sx; marks.LeadMarkY = (Screen.height - pa.y) * sy;
                             leadOn = true;
@@ -970,11 +989,6 @@ internal sealed class EspFeature
         catch { return "?"; }
     }
 
-    private static int Monsters()
-    {
-        try { var m = NewPlayerManager.GetMonsters(); return m == null ? -1 : m.Count; } catch { return -2; }
-    }
-
     /// <summary>
     /// v0.14.4: the classification the plugin actually uses. EspTables stays PURE DATA (fightType/shape →
     /// category, no config, standalone-compilable); the 金库 policy lives with the config
@@ -1018,7 +1032,12 @@ internal sealed class EspFeature
             }
         }
         if (id == 0) return cat;
-        if (_vaultMarks.TryGetValue(id, out var m))
+        if (_vaultMarks.TryGetValue(id, out var m) && m.Instance != GameApi.Ptr(o))
+        {
+            _vaultMarks.Remove(id);
+            m = null;
+        }
+        if (m != null)
         {
             _vaultSeen.Add(id);
             m.LastSeen = Time.realtimeSinceStartup;
@@ -1056,9 +1075,10 @@ internal sealed class EspFeature
             if (anchor == null) return;
             var pos = anchor.position;
             if (_vaultMarks.Count >= VaultMarkMax) DropOldestMark();
+            _vaultSeen.Add(id);
             _vaultMarks[id] = new VaultMark
             {
-                Pos = pos, Height = Mathf.Max(0.4f, o.height), Sid = o.SID, Shape = shape, Ft = ft,
+                Pos = pos, Height = Mathf.Max(0.4f, o.height), Sid = o.SID, Shape = shape, Ft = ft, Instance = GameApi.Ptr(o),
                 LastSeen = Time.realtimeSinceStartup,
             };
         }
@@ -1123,7 +1143,7 @@ internal sealed class EspFeature
     /// <summary>v0.18.0: the sticky 金库 marker of one remembered-but-gone id, projected EXACTLY like
     /// <see cref="Geometry"/> (pos ± up*height/2) and pushed through the same EspItem pipeline, respecting the
     /// ITEM group's display flags and the vault colour.</summary>
-    private void EmitVaultMarkers(Camera cam, float lx, float ly, float sx, float sy)
+    private void EmitVaultMarkers(Camera cam, float lx, float ly, float sx, float sy, int cap)
     {
         if (!Settings.EspVault.Value) return;
         foreach (var kv in _vaultMarks)
@@ -1131,7 +1151,7 @@ internal sealed class EspFeature
             var m = kv.Value;
             if (!m.Gone || _vaultSeen.Contains(kv.Key)) continue;
             if (!GeometryAt(m.Pos, m.Height, cam, out var rect, out float dist)) continue;
-            if (_build.Count >= MaxItems) return;
+            if (_build.Count >= cap) return;
             string label = null;
             if (Settings.EspItemLabels.Value)
             {
@@ -1204,81 +1224,47 @@ internal sealed class EspFeature
     }
 
     /// <summary>
-    /// v0.18.0: the opened-chest predicate. FAIL-OPEN - any read failure returns false, so a chest is never
-    /// hidden by a reflection error. Route A (primary): o.NPCOPCom (NewPlayerObject 0xD0) . InteractStatus
-    /// (OCNpcBase 0x50) == 2 (INTERACT_STATUS_DONE) - the state OCNpcBase.SetInteractionState writes and
-    /// OCNpcBase/OCItemBoxNpc.UpdateInteractStatus branch on. Route B (fallback): o.playerProp.InteractStatus
-    /// (prop 44), the same route the pull already uses for Dead/HP. Both go through GameApi.GetInst because
-    /// Il2CppInterop exposes IL2CPP fields as PROPERTIES (Type.GetField misses them).
+    /// Both interaction properties can change after spawn. Read them on visible frames.
+    /// A failed read preserves the marker. The component type is cached separately.
     /// </summary>
     private static ChestState ReadChest(NewPlayerObject o)
     {
         var st = new ChestState { InteractStatus = -1, InteractType = -1, IsAniOpen = -1, PropInteract = -1 };
-        if (o == null) return st;
         try
         {
-            var npc = GameApi.GetInst(o, "NPCOPCom");
+            var npc = o?.NPCOPCom;
             if (npc != null)
             {
                 st.Npc = true;
-                var s = GameApi.GetInst(npc, "InteractStatus");
-                if (s != null) st.InteractStatus = Convert.ToInt32(s);
-                var t = GameApi.GetInst(npc, "InteractType");
-                if (t != null) st.InteractType = Convert.ToInt32(t);
-                var a = GameApi.GetInst(npc, "IsAniOpen");
-                if (a != null) st.IsAniOpen = Convert.ToBoolean(a) ? 1 : 0;
-                if (st.InteractStatus == 2) st.Opened = true;
+                st.InteractStatus = (int)npc.InteractStatus;
+                st.Opened = st.InteractStatus == 2;
+                st.InteractType = (int)npc.InteractType;
+                st.IsAniOpen = npc.IsAniOpen ? 1 : 0;
             }
         }
         catch { }
         try
         {
-            // fallback (1.3): the entity's own prop table mirrors the NPC's interact status
-            var p = o.playerProp;
-            var s = p != null ? GameApi.GetInst(p, "InteractStatus") : null;
-            if (s != null)
-            {
-                st.PropInteract = Convert.ToInt32(s);
-                if (st.PropInteract == 2) st.Opened = true;
-            }
+            st.PropInteract = o?.playerProp?.InteractStatus ?? -1;
+            if (st.PropInteract == 2) st.Opened = true;
         }
         catch { }
         return st;
     }
 
-    /// <summary>
-    /// v0.18.0: the opened-chest predicate used by BOTH ESP paths (fail-open: any read failure = NOT opened =
-    /// keep drawing). See <see cref="ReadChest"/> for the two routes and their evidence.
-    /// </summary>
-    private static bool IsOpenedChest(NewPlayerObject o) => ReadChest(o).Opened;
-
-    /// <summary>
-    /// v0.18.0: skip an already-opened chest (true = do not draw). Called AFTER Note() and BEFORE Wanted() so
-    /// the ESP_TYPES census stays honest - the entity is still counted, it is simply not drawn, and it is NOT
-    /// re-categorised.
-    /// </summary>
     private bool SkipOpenedChest(NewPlayerObject o, EspCategory cat, Camera cam)
     {
         if (cat != EspCategory.Chest || !Settings.EspFilterOpenedChests.Value) return false;
-        int id = 0;
-        try { id = o.ObjectID; } catch { }
-        ChestState st;
-        if (id != 0)
-        {
-            var e = Ent(id, o);
-            if (!e.Probed) Probe(o, e);   // v0.30.0: ONE reflection pass per entity, never per frame
-            st = e.St;
-        }
-        else st = ReadChest(o);
+        var st = ReadChest(o);
         if (!st.Opened) return false;
         _chestOpen++;
+        if (!Plugin.ShouldLog("ESP_CHEST", 5.0)) return true;
         try
         {
             float dist = -1f;
             var anchor = o.centerPointTrans != null ? o.centerPointTrans : o.gameTrans;
             if (cam != null && anchor != null) dist = Vector3.Distance(cam.transform.position, anchor.position);
-            if (Plugin.ShouldLog("ESP_CHEST", 5.0))
-                Plugin.Heartbeat("ESP_CHEST", "skip reason=opened id=" + o.ObjectID + " ft=" + (int)o.FightType +
+            Plugin.Heartbeat("ESP_CHEST", "skip reason=opened id=" + o.ObjectID + " ft=" + (int)o.FightType +
                 " shape=" + o.Shape + " sid=" + o.SID + " dist=" + dist.ToString("F1") +
                 " interactStatus=" + st.InteractStatus + " interactType=" + st.InteractType +
                 " isAniOpen=" + st.IsAniOpen);
@@ -1292,7 +1278,7 @@ internal sealed class EspFeature
     /// <c>OCNpcBase.InteractStatus == 2</c> (api-27663057:3687 - SetInteractionState splits the packed server
     /// value into InteractType/InteractStatus, and OCNpcBase..ctor starts every NPC at PEND=1, so 2 is a real
     /// "finished" state). Sticky per ObjectID for the rest of the level, cleared on a Plugin.LevelEpoch change,
-    /// bounded at <see cref="NpcDoneMax"/>. FAIL-OPEN: any read failure keeps drawing. Only EspCategory.Npc is
+    /// bounded by the per-instance cache. FAIL-OPEN: any read failure keeps drawing. Only EspCategory.Npc is
     /// affected - chests/portals keep using <see cref="SkipOpenedChest"/>.
     /// [OPEN] whether the plain 行脚商/工匠 shops ever reach DONE (only OCNpcShopNpc-derived RELIC was proven to
     /// branch on it) - docs/evidence/npc-ui-evidence.md 3.3/6.1. The ESP_NPC probe carries status=/type= to settle it.
@@ -1302,19 +1288,13 @@ internal sealed class EspFeature
         if (cat != EspCategory.Npc) return false;
         try
         {
-            if (_npcDoneEpoch != Plugin.LevelEpoch)
-            {
-                _npcDoneEpoch = Plugin.LevelEpoch;
-                _npcDone.Clear();                       // a new level = new NPC instances
-            }
             int id = o.ObjectID;
             if (id == 0) return false;
-            if (_npcDone.Contains(id)) return true;     // sticky while the id lives
-            var e = Ent(id, o);                         // v0.30.0: cached, one reflection pass per entity
-            if (!e.Probed) Probe(o, e);
-            var st = e.St;
-            if (st.InteractStatus != 2) return false;   // DONE only; unreadable (-1) = keep drawing
-            if (_npcDone.Count < NpcDoneMax) _npcDone.Add(id);
+            var e = Ent(id, o);
+            if (e.NpcDone) return true;
+            var st = ReadChest(o);
+            if (st.InteractStatus != 2) return false;
+            e.NpcDone = true;
             float now = Time.realtimeSinceStartup;
             if (now >= _npcDoneNext && _npcDoneLines < 200)
             {
@@ -1352,22 +1332,19 @@ internal sealed class EspFeature
     /// v0.7.0 — the world->screen geometry for one entity (<see cref="CollectImGui"/>; the IMGUI fallback renderer
     /// that shared it was removed in v0.33.0). Main thread only (calls the camera).
     /// </summary>
-    private bool Geometry(NewPlayerObject o, Camera cam, out Rect rect, out float dist, out EspCategory cat)
+    private bool Geometry(NewPlayerObject o, Camera cam, out Rect rect, out float dist)
     {
         rect = default;
         dist = 0f;
-        cat = EspCategory.Other;
 
-        if (o.IsHide) return false;
-
-        Transform anchor = o.centerPointTrans != null ? o.centerPointTrans : o.gameTrans;
-        if (anchor == null) return false;
-        Vector3 pos = anchor.position;
-
-        if (!GeometryAt(pos, o.height, cam, out rect, out dist)) return false;
-
-        cat = Cat(o);
-        return true;
+        try
+        {
+            if (o.IsHide) return false;
+            var anchor = o.centerPointTrans;
+            if (anchor == null) anchor = o.gameTrans;
+            return anchor != null && GeometryAt(anchor.position, o.height, cam, out rect, out dist);
+        }
+        catch { return false; }
     }
 
     /// <summary>
@@ -1382,7 +1359,7 @@ internal sealed class EspFeature
 
         Vector3 eye = cam.transform.position;
         dist = Vector3.Distance(eye, pos);
-        if (dist > Settings.EspMaxDistance.Value) return false;
+        if (!float.IsFinite(dist) || !float.IsFinite(Settings.EspMaxDistance.Value) || dist > Settings.EspMaxDistance.Value) return false;
 
         float half = Math.Max(0.4f, height * 0.5f);
         Vector3 up = Vector3.up * half;
@@ -1400,6 +1377,8 @@ internal sealed class EspFeature
         float centerX = (sb.x + st.x) * 0.5f;
         float centerY = (top + bot) * 0.5f;
         if (!float.IsFinite(centerX) || !float.IsFinite(centerY) || !float.IsFinite(h)) return false;
+        if (centerX < -64f || centerX > Screen.width + 64f ||
+            centerY < -64f || centerY > Screen.height + 64f) return false;
         rect = new Rect(centerX - w * 0.5f, centerY - h * 0.5f, w, h);
         return true;
     }
@@ -1598,13 +1577,16 @@ internal sealed class EspFeature
             _dropIdent.Clear();
             _dropNameEpoch = Plugin.LevelEpoch;
         }
-        if (id != 0 && _dropIdent.TryGetValue(id, out var hit) && hit.Sid == sid && hit.Shape == shape)
+        var ptr = GameApi.Ptr(o);
+        if (id != 0 && _dropIdent.TryGetValue(id, out var hit) && hit.Sid == sid && hit.Shape == shape &&
+            hit.Ptr == ptr && hit.FightType == ft && (!string.IsNullOrEmpty(hit.Name) || Time.realtimeSinceStartup < hit.RetryAt))
             return hit.Name;
         string name = ResolveDropName(o, sid, shape, ft, out int itemSid);
         if (id != 0)
         {
             if (_dropIdent.Count >= DropIdentMax) _dropIdent.Clear();   // bounded; entries rebuild on demand
-            _dropIdent[id] = new DropIdent { Sid = sid, Shape = shape, ItemSid = itemSid, Name = name };
+            _dropIdent[id] = new DropIdent { Sid = sid, Shape = shape, ItemSid = itemSid, Name = name,
+                Ptr = ptr, FightType = ft, RetryAt = Time.realtimeSinceStartup + 2f };
         }
         return name;
     }
@@ -1851,8 +1833,8 @@ internal sealed class EspFeature
         if (name == null && (reason == "no-name" || reason == "no-item"))
             reason = tableUp ? "no-name" : _tableHow;
 
-        if (key != 0 && tableUp && _dropNameById.Count < DropNameMax)
-            _dropNameById[key] = name ?? string.Empty;
+        if (key != 0 && tableUp && !string.IsNullOrEmpty(name) && _dropNameById.Count < DropNameMax)
+            _dropNameById[key] = name;
         return name;
     }
 
@@ -2016,9 +1998,7 @@ internal sealed class EspFeature
     }
 
     /// <summary>
-    /// v0.30.0: the per-entity cache row, refreshed when the ObjectID is new, the (sid, shape) pair changed or
-    /// the level changed. Every reflection-backed fact the ESP needs (classification, chest component, interact
-    /// state) is stored here, so the frame path is dictionary lookups only.
+    /// Cached labels and NPC state belong to one entity instance, including its native identity.
     /// </summary>
     private EntCache Ent(int id, NewPlayerObject o)
     {
@@ -2027,10 +2007,11 @@ internal sealed class EspFeature
             _entEpoch = Plugin.LevelEpoch;
             _ent.Clear();
         }
-        int sid = 0, shape = 0, ft = 0;
-        try { sid = o.SID; shape = o.Shape; ft = (int)o.FightType; } catch { }
-        if (id != 0 && _ent.TryGetValue(id, out var e) && e.Sid == sid && e.Shape == shape) return e;
-        e = new EntCache { Sid = sid, Shape = shape, Ft = ft };
+        int sid = o.SID, shape = o.Shape, ft = (int)o.FightType;
+        var ptr = GameApi.Ptr(o);
+        if (id != 0 && _ent.TryGetValue(id, out var e) && e.Ptr == ptr && e.Sid == sid &&
+            e.Shape == shape && e.Ft == ft) return e;
+        e = new EntCache { Ptr = ptr, Sid = sid, Shape = shape, Ft = ft };
         if (id != 0)
         {
             if (_ent.Count >= EntCacheMax) _ent.Clear();
@@ -2039,76 +2020,27 @@ internal sealed class EspFeature
         return e;
     }
 
-    /// <summary>
-    /// v0.30.0: fill the reflection-backed facts ONCE per entity. The chest-component verdict is a TryCast chain
-    /// over the box NPCs (<c>OCNpc.OCItemBoxNpc</c> api-27663057:2637, <c>OCLockedBoxNpc</c> 1160581,
-    /// <c>OCMagicBoxNpc</c> 1160602, <c>OCRoomChallegeBoxNpc</c> 1160874 - all reachable through
-    /// <c>NewPlayerObject.NPCOPCom</c> api-27663057:2087), and the interact state is the same
-    /// <see cref="ReadChest"/> route the opened-chest filter uses.
-    /// </summary>
-    private void Probe(NewPlayerObject o, EntCache e)
-    {
-        if (e.Probed) return;
-        e.Probed = true;
-        e.St = new ChestState { InteractStatus = -1, InteractType = -1, IsAniOpen = -1, PropInteract = -1 };
-        try
-        {
-            var npc = GameApi.GetInst(o, "NPCOPCom");
-            if (npc is Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase b)
-            {
-                if (b.TryCast<OCNpc.OCItemBoxNpc>() != null ||
-                    b.TryCast<OCNpc.OCLockedBoxNpc>() != null ||
-                    b.TryCast<OCNpc.OCMagicBoxNpc>() != null ||
-                    b.TryCast<OCNpc.OCRoomChallegeBoxNpc>() != null)
-                    e.ChestCom = true;
-            }
-        }
-        catch { }
-        try { e.St = ReadChest(o); } catch { }
-    }
-
-    /// <summary>v0.30.0: is this entity one of the box NPCs (= a chest)? Cached per ObjectID.</summary>
     private bool IsChestCom(NewPlayerObject o, int id)
     {
-        var e = Ent(id, o);
-        if (!e.Probed) Probe(o, e);
-        return e.ChestCom;
-    }
-
-    /// <summary>v0.30.0: chest-component test for the drop-label gate (no id -> an uncached one-off probe).</summary>
-    private bool HasChestCom(NewPlayerObject o)
-    {
-        int id = 0;
-        try { id = o.ObjectID; } catch { }
-        if (id != 0) return IsChestCom(o, id);
-        var tmp = new EntCache();
-        Probe(o, tmp);
-        return tmp.ChestCom;
-    }
-
-    /// <summary>
-    /// v0.30.0: cheap "would the ESP draw this at all" prefilter - anchor exists, within EspMaxDistance and in
-    /// front of the camera. Runs BEFORE the chest/NPC gates and before any naming, so an off-screen entity costs
-    /// two vector ops and no reflection. FAIL-OPEN (true) on a read error: never hide something by accident.
-    /// </summary>
-    private static bool Visible(NewPlayerObject o, Camera cam)
-    {
         try
         {
-            if (cam == null) return false;
-            var anchor = o.centerPointTrans != null ? o.centerPointTrans : o.gameTrans;
-            if (anchor == null) return false;
-            Vector3 p = anchor.position;
-            Vector3 eye = cam.transform.position;
-            float dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
-            float max = Settings.EspMaxDistance.Value;
-            if (dx * dx + dy * dy + dz * dz > max * max) return false;
-            Vector3 s = cam.WorldToScreenPoint(p);
-            if (s.z <= 0f) return false;
-            return s.x >= -64f && s.x <= Screen.width + 64f && s.y >= -64f && s.y <= Screen.height + 64f;
+            var npc = o.NPCOPCom;
+            if (npc == null) return false;
+            var e = Ent(id, o);
+            var ptr = GameApi.Ptr(npc);
+            if (ptr != IntPtr.Zero && e.NpcPtr == ptr) return e.ChestCom;
+            e.ChestCom = npc.TryCast<OCNpc.OCItemBoxNpc>() != null ||
+                         npc.TryCast<OCNpc.OCLockedBoxNpc>() != null ||
+                         npc.TryCast<OCNpc.OCMagicBoxNpc>() != null ||
+                         npc.TryCast<OCNpc.OCRoomChallegeBoxNpc>() != null;
+            e.NpcPtr = ptr;
+            e.NpcDone = false;
+            return e.ChestCom;
         }
-        catch { return true; }
+        catch { return false; }
     }
+
+    private bool HasChestCom(NewPlayerObject o) => IsChestCom(o, o.ObjectID);
 
     /// <summary>v0.30.0: ESP_COST, 1 s throttle - the evidence line for "is the ESP the frame-time culprit".</summary>
     private void CostLog(System.Diagnostics.Stopwatch sw, int n)

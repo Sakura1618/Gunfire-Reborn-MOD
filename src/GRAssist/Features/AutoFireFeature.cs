@@ -69,20 +69,20 @@ internal sealed class AutoFireFeature
     // off-target / blocked / released frame resets it, so the trigger cannot fire mid-travel.
     // v0.34.0: it belongs to `_settleKey`; a different key restarts it.
     private float _onTargetSince = -1f;
-    private (int epoch, int target, int gen, int weapon) _settleKey = (-1, -1, -1, int.MinValue);
+    private (int epoch, int target, int gen, int sid, int item) _settleKey = (-1, -1, -1, int.MinValue, 0);
     private float _lastWaitLog;
     private float _lastBlockLog;
     // v0.14.0 (C): the scene epoch the last hold belonged to (a hold never survives a level change).
     private int _lastEpoch = -1;
     private string _via = "-";
     // v0.36.5: the weapon the button went down with, and the switch being handled (_switchAt < 0: none).
-    private int _heldSid = -1;
+    private int _heldSid = -1, _heldItem;
+    private int _armEpoch = -1;
+    private string _armBind;
     private float _rearmAt;                      // no new press before this (after a switch release)
     private float _switchAt = -1f;
     private int _switchFrom = -1, _switchTo = -1, _switchTries;
     private float _verifyAt = -1f;               // > 0: check IsFire at this time
-    private static Func<int> _sidGetter;
-    private static Func<bool> _isFireGetter;
     // v0.37.5: the right button held for the off-hand gun, and the last reason it was not (one line per change).
     private bool _dualHeld;
     private string _dualSkip;
@@ -109,12 +109,26 @@ internal sealed class AutoFireFeature
             int f = Time.frameCount;
             if (f == _armFrame) return;
             _armFrame = f;
-            Binds.SamplePhysicalRight();   // v0.37.5: first bind read of the frame - the Mouse1 edge needs every frame
+            if (Settings.Enabled.Value && Plugin.InLevel) Binds.SamplePhysicalButtons();
+            string key = Settings.AutoFireBind.Value;
             bool enabled = Settings.Enabled.Value && Settings.AutoFireEnable.Value;
-            bool bind = enabled && Binds.Trigger(Settings.AutoFireBind.Value, Settings.AutoFireTriggerMode.Value, ref _latched);
-            _armed = bind || Eff.Auto;   // v0.35.0: 自动战斗 arms the trigger without its bind
+            if (_armEpoch != Plugin.LevelEpoch || !enabled || _armBind != key)
+            {
+                _latched = false;
+                _armEpoch = Plugin.LevelEpoch;
+                _armBind = key;
+            }
+            if (!Settings.Enabled.Value || !Plugin.InLevel || Plugin.MenuOpen || Plugin.ShopOpen ||
+                Plugin.CapturedInput || !Plugin.SafeFocused() || Time.timeScale <= 0f)
+            {
+                _latched = _armed = false;
+                return;
+            }
+            bool bind = enabled && !Eff.Auto && Binds.Trigger(key, Settings.AutoFireTriggerMode.Value, ref _latched);
+            if (Eff.Auto) _latched = false;
+            _armed = bind || Eff.Auto;
         }
-        catch { _armed = false; }
+        catch { _armed = _latched = false; }
     }
 
     /// <summary>v0.7.5 (item 2): the live settle state for the panel - "ready" or "settle x/150ms".
@@ -137,6 +151,9 @@ internal sealed class AutoFireFeature
     /// tick (focus loss, pause, capture start) - a held synthetic button must never survive a focus change.</summary>
     public void ForceRelease(string reason)
     {
+        _armed = _latched = false;
+        _switchAt = _verifyAt = -1f;
+        _rearmAt = 0f;
         _onTargetSince = -1f;
         Release(reason);
     }
@@ -146,30 +163,32 @@ internal sealed class AutoFireFeature
         try
         {
             Watchdog();   // v0.14.0 (C): fail-safe FIRST, so no early return can skip it
-            DualWield.Tick();              // v0.37.5: DUAL_WIELD on/off as it happens
+            if (Settings.Enabled.Value && Plugin.InLevel) DualWield.Tick();              // v0.37.5: DUAL_WIELD on/off as it happens
             PollArm();    // no-op when Drive already polled this frame
 
             if (!_armed) { Reset(); Release("trigger off"); return; }
             if (!Plugin.InLevel) { Reset(); Release("not in level"); return; }
             if (Time.timeScale <= 0f) { Reset(); Release("paused"); return; }
             if (!Plugin.SafeFocused()) { Reset(); Release("focus-lost"); return; }
-            if (_firing && Extra.HeroDead) { Reset(); Release("hero dead"); return; }
+            if (Extra.HeroDead || !global::HeroCtrlMgr.HeroLive()) { ForceRelease("hero dead"); return; }
+            if (global::HeroCameraName.HeroCameraManager.InCG) { ForceRelease("cutscene"); return; }
             // v0.34.0: the same "the player is using the mouse for something else" guards as the pull.
             if (Plugin.MenuOpen) { Reset(); Release("menu-open"); return; }
             if (Plugin.ShopOpen) { Reset(); Release("shop-open"); return; }
             if (Eff.FireNeedAimBind && !Binds.Down(Settings.AimBind.Value)) { Reset(); Release("aim bind not held"); return; }
 
             float now = Time.realtimeSinceStartup;
-            if (SwitchCheck(now)) return;   // v0.36.5: a weapon switch under the hold released; re-press below
+            int item = BulletSpeed.CurrentWeaponId();
+            if (SwitchCheck(now, item)) return;   // v0.36.5: a weapon switch under the hold released; re-press below
             var sol = _aim.Solution;
             if (sol == null || !sol.Fresh(now)) { Reset(); Release("no target"); return; }
 
             // v0.34.0: the settle timer belongs to ONE (level, target, generation, weapon).
-            var key = (sol.Epoch, sol.TargetId, sol.Generation, sol.WeaponKey);
+            var key = (sol.Epoch, sol.TargetId, sol.Generation, sol.WeaponKey, item);
             if (key != _settleKey) { _settleKey = key; _onTargetSince = -1f; }
 
             // v0.24.0: MaxRange stays in EVERY mode (v0.35.0: 自动战斗 uses the selection range, Eff.FireRange).
-            if (sol.Distance > Eff.FireRange) { _onTargetSince = -1f; if (_firing) Release($"range={sol.Distance:F1}m"); return; }
+            if (!float.IsFinite(sol.Distance) || !float.IsFinite(Eff.FireRange) || sol.Distance > Eff.FireRange) { _onTargetSince = -1f; if (_firing) Release($"range={sol.Distance:F1}m"); return; }
 
             // v0.7.4 (item B) / v0.32.0 (review #8): the COVER gate is the trigger's own strict, fail-closed ray for
             // the chosen target (PullEngine.Acquire), published in the solution. A blocked frame resets the settle.
@@ -225,7 +244,7 @@ internal sealed class AutoFireFeature
             if (_onTargetSince < 0f) _onTargetSince = now;
             float held = (now - _onTargetSince) * 1000f;
             float need = SettleMsFor(rage, via);
-            if (held < need)
+            if (!float.IsFinite(need) || held < need)
             {
                 if (now - _lastWaitLog >= 1f)
                 {
@@ -238,11 +257,11 @@ internal sealed class AutoFireFeature
             }
 
             if (!_firing && now < _rearmAt) return;   // v0.36.5: keep the switch release's up edge in its own frame
-            Fire(sol, via, ang, px, held, lead);
+            Fire(sol, via, ang, px, held, lead, item);
         }
         catch (Exception e)
         {
-            Release("error");
+            ForceRelease("error");
             Plugin.HeartbeatThrottled("AUTOFIRE_ERR", e.GetType().Name + ": " + e.Message, 5.0);
         }
     }
@@ -255,13 +274,15 @@ internal sealed class AutoFireFeature
     /// <c>HeroAttackCtrl.IsFire</c> back within <see cref="SwitchVerifyS"/> (at most <see cref="SwitchPresses"/>
     /// presses per switch). The new press goes through every normal gate, no sooner than <see cref="SwitchGapS"/> later.
     /// </summary>
-    private bool SwitchCheck(float now)
+    private bool SwitchCheck(float now, int item)
     {
         if (_switchAt >= 0f && now - _switchAt > SwitchWindowS) EndSwitch(now, "expired");
         if (!_firing) return false;
 
         int sid = CurrentSid();
-        if (sid > 0 && _heldSid > 0 && sid != _heldSid)
+        bool swapped = item > 0 && _heldItem > 0 && item != _heldItem;
+        if (_heldItem <= 0 && item > 0) _heldItem = item;
+        if (swapped || (sid > 0 && _heldSid > 0 && sid != _heldSid))
         {
             _switchFrom = _heldSid;
             _switchTo = sid;
@@ -269,7 +290,7 @@ internal sealed class AutoFireFeature
             _switchTries = 0;
             _rearmAt = now + SwitchGapS;
             _onTargetSince = -1f;
-            Plugin.Heartbeat("AUTOFIRE_SWITCH", $"release sid={_switchFrom}->{sid} gameIsFire={GameIsFire()} " +
+            Plugin.Heartbeat("AUTOFIRE_SWITCH", $"release sid={_switchFrom}->{sid} item={_heldItem}->{item} gameIsFire={GameIsFire()} " +
                 $"(a held button is no fire edge for the new weapon; re-press in {SwitchGapS * 1000f:F0}ms)");
             Release("weapon-switch");
             return true;
@@ -302,26 +323,14 @@ internal sealed class AutoFireFeature
     /// -1 when unreadable.</summary>
     private static int CurrentSid()
     {
-        try
-        {
-            _sidGetter ??= GameApi.StaticGetter<int>("HeroEquipWeapon", "CurWeaponSid")
-                           ?? (() => GameApi.I(GameApi.GetStatic("HeroEquipWeapon", "CurWeaponSid")));
-            return _sidGetter();
-        }
-        catch { return -1; }
+        try { return global::HeroEquipWeapon.CurWeaponSid; } catch { return -1; }
     }
 
     /// <summary>v0.36.5: <c>HeroAttackCtrl.IsFire</c> (RVA 0xD66C30: an attack skill is firing now) as 1 / 0,
     /// -1 when unreadable.</summary>
     private static int IsFireNow()
     {
-        try
-        {
-            _isFireGetter ??= GameApi.StaticGetter<bool>("HeroAttackCtrl", "IsFire")
-                              ?? (() => GameApi.Bool(GameApi.GetStatic("HeroAttackCtrl", "IsFire")));
-            return _isFireGetter() ? 1 : 0;
-        }
-        catch { return -1; }
+        try { return global::HeroAttackCtrl.IsFire ? 1 : 0; } catch { return -1; }
     }
 
     /// <summary>
@@ -340,7 +349,9 @@ internal sealed class AutoFireFeature
         camFwd = t.forward;
         aim = sol.AimFrom(camPos, now, 0f, out lead);
         Vector3 to = aim - camPos;
-        ang = to.sqrMagnitude > 1e-6f ? Vector3.Angle(camFwd, to) : 0f;
+        if (!Ballistics.Finite(to) || !Ballistics.Finite(camFwd) || to.sqrMagnitude <= 1e-6f) return false;
+        ang = Vector3.Angle(camFwd, to);
+        if (!float.IsFinite(ang)) return false;
         try
         {
             var cam = PullEngine.ProjectionCamera();
@@ -375,6 +386,8 @@ internal sealed class AutoFireFeature
             if (Plugin.LevelEpoch != _lastEpoch)
             {
                 _lastEpoch = Plugin.LevelEpoch;
+                _switchAt = _verifyAt = -1f;
+                _rearmAt = 0f;
                 _onTargetSince = -1f;
                 if (_firing) Release("level-change");
             }
@@ -419,18 +432,27 @@ internal sealed class AutoFireFeature
         return Mathf.Max(0f, Settings.AutoFireSettleMs.Value);
     }
 
-    private void Fire(AimSolution sol, string via, float angle, float px, float settledMs, AimSolution.Lead lead)
+    private void Fire(AimSolution sol, string via, float angle, float px, float settledMs, AimSolution.Lead lead, int item)
     {
         bool fresh = !_firing;
         _via = via;
         // Re-assert the button every 0.5 s so a consumed click cannot leave us "firing" without the game seeing it.
         if (_firing && Time.realtimeSinceStartup - _lastPress < 0.5f) { DualSync(false); return; }   // v0.37.5: every firing tick
-        _firing = true;
         _lastPress = Time.realtimeSinceStartup;
         bool ok = NativeInput.LeftButton(true);
+        if (!ok)
+        {
+            Reset();
+            Release("error");
+            _rearmAt = _lastPress + SwitchGapS;
+            if (Plugin.ShouldLog("AUTOFIRE_REFUSED", 2)) Plugin.Heartbeat("AUTOFIRE_REFUSED", "left press failed");
+            return;
+        }
+        _firing = true;
+        if (fresh) _heldItem = item;
         DualSync(true);   // v0.37.5: the off-hand gun's button goes down / is re-asserted with the left one
         if (fresh || _heldSid <= 0) _heldSid = CurrentSid();   // v0.36.5: the weapon this down edge belongs to
-        if (fresh && _switchAt >= 0f && ok)
+        if (fresh && _switchAt >= 0f)
         {
             _switchTries++;
             _verifyAt = _lastPress + SwitchVerifyS;

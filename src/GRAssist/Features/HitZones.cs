@@ -15,8 +15,8 @@ namespace GRAssist;
 /// 「自瞄会强锁怪的弱点，但实际上子弹只能打到盾牌上」).
 ///
 /// Cost discipline (v0.34.1 lesson: every game-heap allocation feeds the game's GC): an entity is re-scanned at most
-/// every <see cref="ScanTtl"/> (one IL2CPP array per scan), and a collider's tag string is read ONCE per collider
-/// pointer for the whole level. Main thread only; cleared on every level change.
+/// every <see cref="ScanTtl"/> (one IL2CPP array per scan). Re-check tags on each scan, including when a
+/// phase change reuses an existing collider. Standalone ray hits use the same bounded time window.
 /// </summary>
 internal static class HitZones
 {
@@ -43,7 +43,8 @@ internal static class HitZones
     {
         public readonly HitZone Zone;
         public readonly string Tag;
-        public ZoneInfo(HitZone z, string tag) { Zone = z; Tag = tag; }
+        public readonly float Next;
+        public ZoneInfo(HitZone z, string tag, float next) { Zone = z; Tag = tag; Next = next; }
     }
 
     private static readonly Dictionary<IntPtr, Entry> _entries = new();
@@ -76,7 +77,7 @@ internal static class HitZones
             e = new Entry { RootPtr = rp };
             _entries[rp] = e;
         }
-        Scan(root, e);
+        Scan(root, e, now);
         e.Next = now + ScanTtl;
         return e;
     }
@@ -89,7 +90,7 @@ internal static class HitZones
         return rp != IntPtr.Zero && _entries.TryGetValue(rp, out var e) ? e : null;
     }
 
-    private static void Scan(Transform root, Entry e)
+    private static void Scan(Transform root, Entry e, float now)
     {
         using var timing = CombatPerf.Measure(CombatPerf.Area.ZoneScan);
         _scans++;
@@ -110,7 +111,7 @@ internal static class HitZones
                     if (go == null || (BulletMask & (1 << go.layer)) == 0) continue;
                     IntPtr cp = c.Pointer;
                     e.All.Add(cp);
-                    switch (Zone(c, cp))
+                    switch (ReadZone(c, cp, now))
                     {
                         case HitZone.Weak:
                             if (e.Weak.Count - alt < MaxPer) { e.Weak.Insert(e.Weak.Count - alt, c); e.WeakZone.Insert(e.WeakZone.Count - alt, HitZone.Weak); }
@@ -132,12 +133,18 @@ internal static class HitZones
         catch { }
     }
 
-    /// <summary>The zone of any collider (enemy or world), its tag read once per collider pointer per level.</summary>
+    /// <summary>The zone of any collider (enemy or world), refreshing its tag on expiry.</summary>
     public static HitZone ZoneOf(Collider c)
     {
         if (c == null) return HitZone.Body;
         EpochCheck();
-        try { return Zone(c, c.Pointer); } catch { return HitZone.Body; }
+        try
+        {
+            var ptr = c.Pointer;
+            float now = Time.realtimeSinceStartup;
+            return _zones.TryGetValue(ptr, out var z) && now < z.Next ? z.Zone : ReadZone(c, ptr, now);
+        }
+        catch { return HitZone.Body; }
     }
 
     /// <summary>The tag behind <see cref="ZoneOf"/> (log text; "?" when the collider was never classified).</summary>
@@ -146,15 +153,14 @@ internal static class HitZones
         try { return c != null && _zones.TryGetValue(c.Pointer, out var z) ? z.Tag : "?"; } catch { return "?"; }
     }
 
-    private static HitZone Zone(Collider c, IntPtr cp)
+    private static HitZone ReadZone(Collider c, IntPtr cp, float now)
     {
-        if (_zones.TryGetValue(cp, out var z)) return z.Zone;
         string tag = null;
         try { tag = c.tag; } catch { }
         _tagReads++;
         var zone = HitZoneTags.Of(tag);
         if (_zones.Count >= MaxZones) _zones.Clear();
-        _zones[cp] = new ZoneInfo(zone, tag ?? "?");
+        _zones[cp] = new ZoneInfo(zone, tag ?? "?", now + ScanTtl);
         return zone;
     }
 

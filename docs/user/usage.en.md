@@ -1,6 +1,6 @@
 # GRAssist for Gunfire Reborn
 
-**v0.51.1 · Windows x64 · Steam build 27663057**
+**v0.52.0 · Windows x64 · Steam build 27663057**
 
 Press **Home** to open the panel. Select **English** at the top, next to the menu key. The four tabs now read **Combat**, **Visuals**, **Skills** and **Misc**. Click **中文** in the same place to switch back. The panel remembers your choice and keeps the current tab open.
 
@@ -28,6 +28,18 @@ For a source build, see the [build instructions](install.md).
 
 In third person, world labels, boxes, bones and aiming marks use the active camera. Shops hide those markers.
 
+## Flight and instant hit
+
+Both features start off and require a solo run. Check **Combat → Enable mod** first. Your existing master switch and auto combat settings carry over after an upgrade.
+
+- Press **F9** in a level to toggle flight. **WASD** moves horizontally even when looking up or down. Hold either in-game jump binding to climb or either **Ctrl** key to descend. Release the movement keys to hover.
+- **Misc → Flight** lets you rebind the key and set a speed from 1 to 80 m/s, with 10 m/s as the default. **No clip** allows movement through walls. Return to open space before switching it off. If still inside geometry, the mod checks the last clear position and the entry point before trying to move you back.
+- Flight suspends bunny hopping and speed adjustments. Menus, shops, cutscenes, losing focus and forced movement can temporarily return control to the game. Changing levels, dying, turning off the master switch or restarting disarms flight. Your key, speed and no-clip preference are retained.
+- Turn on **Combat → Instant hit** for manual shots or auto combat. Supported main-weapon shots can reach an exposed weak spot on their first collision check. Your character stays in place. The game still handles collisions, penetration, range and damage. Blocked shots, shots without a valid weak spot, pre-hit rounds, bouncing rounds, beams and melee attacks use their normal handling. The original aim-point preference is retained.
+- Under **Combat → Targeting and markers**, adjust the priority, switch margin and aim cones. Manual instant hit uses the active cone when used on its own. Auto combat selects in all directions. The live point replaces the lead marker for an instant weak-spot shot.
+- In **Visuals**, **Third-person pull** controls camera pull in third person. Expand **Drawing limits** to set the range and number of markers, outline width and skeleton limits.
+- Check `FLIGHT_PATCH` and `TRACK_PATCH` for `1/1`. The `FLIGHT` line shows activation and suspension. `INSTANT_HIT` reports attempts and skip reasons. An attempt only means the shot was submitted to the game for collision testing.
+
 ## Zhulong in Act 5
 
 Enable **Combat → Auto combat** or use **F6** (default). In the Realm of Zhulong, the mod targets the small breakable crystals around the pillars first, then the exposed core. If no crystal is available, it resumes normal enemy selection. Pillar shafts and links are ignored. Move into range and keep a clear line of fire. No separate setting is needed.
@@ -40,6 +52,8 @@ Both options under **Misc → Map** are off by default and designed for solo pla
 
 - **Repeat upgrades**. Hold **Shift** and click the chosen weapon’s **Upgrade** button once, then release Shift. The game settles each purchase, including free upgrades, extra levels and refunds. Click an empty area to cancel. The batch stops on a weapon change, loss of focus, exhausted funds or uses, or a missing confirmation. Completed purchases are final.
 - **Timed recycling**. Set **Recycle interval** to 1–60 seconds (default 3). Turn **Include weapons** off if you want to inspect drops first. Scrolls and replacement goblets follow their own toggles. With **Recycle spare goblets** on, the mod attempts to open unlocked level-clear goblet chests from a distance and checks for delayed drops. It keeps goblets that grant new Ascensions. **Auto-discard scrolls** shares the interval and takes priority for automatic scroll filtering.
+
+**Recycle radius** applies to weapons and scrolls, including auto-discard. Zero means the whole map. Goblets and chests use separate rules. Auto-discard waits for required link information and observes the existing 40-scroll limit per level.
 
 **Quick recycle**, **Timed recycling** and **Auto-discard scrolls** can remove drops. Review the filters first. Under **Scrolls on the ground**, the Discard and Keep buttons save rules for future drops of the same scroll. **Remove rule** clears the saved choice.
 
@@ -63,6 +77,6 @@ Language = en
 - `zh` is the default. `en` selects English. If the Chinese font is unavailable, the panel uses English until a compatible font loads. Your saved preference stays intact.
 - The language setting covers the panel, tooltips, units, HUD, overlay categories and mod-generated hints. Names and descriptions supplied by the game follow the game's language. Diagnostic reports and configuration comments may contain Chinese.
 - English damage values use decimal units. For example, **1.5M** means 1,500,000 and **2.5B** means 2,500,000,000.
-- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.51.1]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
+- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.52.0]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
 
 [Configuration reference](config-reference.md) · [中文使用手册](usage.md)

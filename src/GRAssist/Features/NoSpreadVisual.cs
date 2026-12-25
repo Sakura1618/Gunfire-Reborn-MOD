@@ -33,11 +33,6 @@ internal static class NoSpreadVisual
     private static int _applies, _recoilZero, _trackZero;
     private static float _lastLog, _lastSkipLog;
 
-    // One cached SightData proxy per Sight_logic instance (the lookup is a dictionary read inside
-    // get_SightData). Re-resolved whenever the instance pointer changes.
-    private static object _sd;
-    private static IntPtr _sdOwner;
-
     /// <summary>Install both prefixes. Called from <see cref="Plugin.Load"/> right after
     /// <c>Extra.PatchSpread()</c> (no game API is touched here - metadata + Harmony only).</summary>
     public static void Patch()
@@ -97,17 +92,17 @@ internal static class NoSpreadVisual
     /// <c>Move()</c> never enlarges <c>CurPosDis</c>. Returning false also skips this frame's
     /// <c>AdjustMaxDis</c>; the <c>Update</c> recover branch re-runs it with the same max while shrinking.
     /// </summary>
-    private static bool RecoilVisualPre(object __instance)
+    private static bool RecoilVisualPre(global::Sight_logic __instance)
     {
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("spread-visual-recoil"); return true; }   // v0.36.1: pass-through during our direct game call
         try
         {
             if (!Active) { SkipGate(); return true; }
-            var sd = SightDataOf(__instance);
+            var sd = __instance?.SightData;
             if (sd == null) { Skip("no-sightdata"); return true; }
-            if (GameApi.F(GameApi.GetInst(sd, "CurRecoilSave")) != 0f)
+            if (sd.CurRecoilSave != 0f)
             {
-                GameApi.SetInst(sd, "CurRecoilSave", 0f);      // -> set_CurRecoilSave (RVA 0x8EF3F0)
+                sd.CurRecoilSave = 0f;      // -> set_CurRecoilSave (RVA 0x8EF3F0)
                 _recoilZero++;
             }
             _applies++;
@@ -121,31 +116,22 @@ internal static class NoSpreadVisual
     /// Prefix on <c>Sight_logic.UpdateBulletTrack()</c>: zero the bullet-track budget and let the original run
     /// its own recover branch, so the ring shrinks instead of growing.
     /// </summary>
-    private static bool BulletTrackVisualPre(object __instance)
+    private static bool BulletTrackVisualPre(global::Sight_logic __instance)
     {
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("spread-visual-track"); return true; }   // v0.36.1: pass-through during our direct game call
         try
         {
-            if (!Active) { Skip(Reason()); return true; }
-            var sd = SightDataOf(__instance);
+            if (!Active) { SkipGate(); return true; }
+            var sd = __instance?.SightData;
             if (sd == null) { Skip("no-sightdata"); return true; }
-            if (GameApi.F(GameApi.GetInst(sd, "BulletRecoilNum")) != 0f)
+            if (sd.BulletRecoilNum != 0f)
             {
-                GameApi.SetInst(sd, "BulletRecoilNum", 0f);    // -> set_BulletRecoilNum (RVA 0xE2DD00)
+                sd.BulletRecoilNum = 0f;    // -> set_BulletRecoilNum (RVA 0xE2DD00)
                 _trackZero++;
             }
             return true;                                        // original -> BulletRecover branch
         }
         catch (Exception e) { VisualErr(e); return true; }
-    }
-
-    private static object SightDataOf(object instance)
-    {
-        IntPtr p = GameApi.Ptr(instance);
-        if (_sd != null && p == _sdOwner && p != IntPtr.Zero && GameApi.Alive(_sd)) return _sd;
-        _sd = GameApi.GetInst(instance, "SightData");
-        _sdOwner = p;
-        return _sd;
     }
 
     private static string Reason()

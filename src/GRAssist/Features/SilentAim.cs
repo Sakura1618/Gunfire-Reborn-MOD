@@ -129,7 +129,7 @@ internal static class SilentAim
         try
         {
             if (!Settings.Enabled.Value || !Eff.NoSpread) return;
-            if (!Plugin.InLevel || Extra.HeroDead) return;
+            if (!ShotControl.Allowed()) return;
             if (!NoSpreadGate.IsLocalMainWeapon(skill, out int wid, out int sub, out int attId, out bool ctrl, out string why))
             {
                 SpreadSkip(why);
@@ -164,7 +164,7 @@ internal static class SilentAim
         try
         {
             if (!Settings.Enabled.Value || !Eff.NoSpread) return;
-            if (!Plugin.InLevel || Extra.HeroDead) return;
+            if (!ShotControl.Allowed()) return;
             var skill = GameApi.GetInst(__instance, "SkillObj");
             if (!NoSpreadGate.IsLocalMainWeapon(skill, out int wid, out int sub, out int attId, out bool ctrl, out string why))
             {
@@ -268,16 +268,18 @@ internal static class SilentAim
         why = null;
         if (!_patched) { why = "unbound"; return false; }
         if (!On) { why = "off"; return false; }
+        if (!ShotControl.Allowed()) { why = "inactive"; return false; }
         if (!Armed(Plugin.AimBindHeld)) { why = "need-bind"; return false; }
         // constant reasons only: the trigger calls this every tick while armed (no per-frame formatting)
         if (sol == null || !sol.Fresh(now)) { why = "no-target"; return false; }
         float range = Settings.AimMaxRange.Value;
-        if (sol.Distance > range) { why = "range"; return false; }
+        if (!ShotControl.Registered(sol)) { why = "target-changed"; return false; }
+        if (!Ballistics.Finite(range) || !Ballistics.Finite(sol.Distance) || sol.Distance > range) { why = "range"; return false; }
         if (Eff.AimVisible && !sol.Visible) { why = "not-visible"; return false; }
         Vector3 to = aim - origin;
-        if (to.sqrMagnitude < 0.0025f) { why = "degenerate-target"; return false; }
+        if (!Ballistics.Finite(to) || !Ballistics.Finite(crosshairFwd) || to.sqrMagnitude < 0.0025f) { why = "degenerate-target"; return false; }
         float dev = crosshairFwd.sqrMagnitude > 1e-8f ? Vector3.Angle(crosshairFwd, to) : 0f;
-        if (dev > FovDeg) { why = "fov"; return false; }
+        if (!Ballistics.Finite(dev) || !Ballistics.Finite(FovDeg) || dev > FovDeg) { why = "fov"; return false; }
         return true;
     }
 
@@ -298,15 +300,19 @@ internal static class SilentAim
         {
             if (!_patched) return;
             bool on = On;
-            // v0.34.1: the bullet-family census (子弹 page 弹种 / SHOT_CARTOON) also runs while only 子弹追踪 is on, so
-            // the page shows which of OUR shots tracking can carry; with both off the postfix stays fully inert.
+            // The existing census also identifies unsupported families when only tracking or instant hit is on.
             // v0.37.2: the 琉璃屏障 one-shot tracker (PullEngine.GlassGate) also needs to see our shots.
             bool watch = PullEngine.GlassWatchOn;
-            if (!on && !BulletTracking.On && !watch) return;
-            if (!Plugin.InLevel || Extra.HeroDead) { if (on) Skip("not-in-level-or-dead"); return; }
+            bool instant = InstantHit.Active;
+            bool census = on || BulletTracking.On || instant;
+            if (!census && !watch) return;
+            if (!ShotControl.Allowed()) { if (on) Skip("inactive"); return; }
             // v0.32.0 (review #6): only OUR shots are redirected (the same local-caster rule as 子弹追踪 / 无扩散).
             if (!NoSpreadGate.IsLocal(skill, out var whyLocal)) { if (on) Skip(whyLocal); return; }
-            if (on || BulletTracking.On) CartoonCensus(cartoon);
+            if (census) CartoonCensus(cartoon);
+            // Preserve the game's near-muzzle contact for HitTargetCtrl. Clearing it here would
+            // make a blocked shot look like a fresh, unobstructed round to the instant-hit prefix.
+            if (instant && cartoon is global::SkillBolt.CCartoonBase first && first.UsePreHit) return;
             if (!on) { if (watch) PullEngine.NoteShotAlong(cr.origin, cr.direction); return; }
             var sol = Plugin.AimSolutionNow;
             float now = Time.realtimeSinceStartup;

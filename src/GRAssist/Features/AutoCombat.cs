@@ -19,7 +19,7 @@ internal static class AutoCombat
     {
         try
         {
-            if (Settings.Enabled.Value && Plugin.Capturing == null)
+            if (Settings.Enabled.Value && Plugin.SafeFocused() && !Plugin.CapturedInput && !Plugin.MenuOpen && !Plugin.ShopOpen)
             {
                 string key = Settings.AutoCombatKey.Value;
                 if (!string.IsNullOrWhiteSpace(key) && !Binds.IsMouseToken(key) && Binds.DownEdge(key))

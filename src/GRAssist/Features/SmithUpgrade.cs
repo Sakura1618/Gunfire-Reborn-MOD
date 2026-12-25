@@ -79,13 +79,15 @@ internal static class SmithUpgrade
                map.TryGetValue(slot, out int id) ? id : 0;
     }
 
-    private static SmithBatch.Target Identify(Panel panel, bool main, int id) =>
-        new(Plugin.LevelEpoch, GameApi.Ptr(panel).ToInt64(), main, id);
+    private static SmithBatch.Target Identify(Panel panel, bool main, int id)
+    {
+        var item = id > 0 ? global::Item.ItemManager.GetItemByID(id) : null;
+        long ptr = item != null && item.ItemID == id ? GameApi.Ptr(item).ToInt64() : 0;
+        return new(Plugin.LevelEpoch, GameApi.Ptr(panel).ToInt64(), main, id, ptr);
+    }
 
     private static int Grade(int id)
     {
-        var item = global::Item.ItemManager.GetItemByID(id);
-        if (item == null || item.ItemID != id) return -1;
         // Same cache used by RecordWeaponGradeAndTryPlayAnimator after large upgrade procs.
         var prop = global::ItemPropCache.GetPropByItem(id);
         return prop?.Grade ?? -1;
@@ -110,8 +112,8 @@ internal static class SmithUpgrade
             if (panel == null) { LogSkip("no-panel"); return; }
             bool main = ItemAt(panel, true) == ItemID;
             if (main == (ItemAt(panel, false) == ItemID)) { LogSkip("ambiguous-slot"); return; }
-            int grade = Grade(ItemID);
             var target = Identify(panel, main, ItemID);
+            int grade = target.ItemPtr != 0 ? Grade(ItemID) : -1;
             if (target.Panel == 0 || grade < 0) { LogSkip("unknown-weapon"); return; }
             _clickedFrame = Time.frameCount;
             long now = Environment.TickCount64;
@@ -145,6 +147,7 @@ internal static class SmithUpgrade
             var button = main ? panel.MainUpgrade : panel.DeputyUpgrade;
             var animation = main ? panel.m_BtnAniMainUpgrade : panel.m_BtnAniDeputyUpgrade;
             string block = option.cashType != 3 ? "not-copper" :
+                option.cost < 0 ? "invalid-price" :
                 option.optionStatus != 1 || button == null || !button.gameObject.activeInHierarchy ||
                 animation == null || !animation.isNormal ? "unavailable" :
                 !panel.CheckMoneyFit(option) ? "insufficient" : null;
@@ -182,7 +185,7 @@ internal static class SmithUpgrade
             bool main = Batch.Weapon.Main;
             int id = ItemAt(panel, main);
             var target = Identify(panel, main, id);
-            if (target != Batch.Weapon) { Stop("weapon-changed"); return; }
+            if (target != Batch.Weapon || ItemAt(panel, !main) == id) { Stop("weapon-changed"); return; }
 
             int previous = Batch.Grade;
             int grade = Grade(id);

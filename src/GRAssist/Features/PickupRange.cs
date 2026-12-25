@@ -37,7 +37,9 @@ internal static class PickupRange
     private sealed class Drop
     {
         public global::OCDrop.OCDropBase Inst;   // the OCDropBase proxy we wrote through
-        public float Orig;                   // the game's own value, captured before our first write
+        public int Id, LastFrame;
+        public float Orig, LastWrite;
+        public bool Written;                   // the game's own value, captured before our first write
     }
 
     private static bool _patched;
@@ -47,7 +49,8 @@ internal static class PickupRange
     private static bool _applyLogged;
 
     private static readonly Dictionary<int, Drop> _drops = new();
-    private static readonly Queue<int> _fifo = new();   // eviction order for the Cap
+    private static readonly Queue<Drop> _fifo = new();
+    private static readonly List<int> _retired = new();   // eviction order for the Cap
 
     private static int _measureFrame = -1;   // the ONE frame per second we sample distances on
     private static readonly HashSet<int> _sampled = new();   // the ids already sampled in that frame
@@ -117,13 +120,13 @@ internal static class PickupRange
             else
             {
                 want = Mathf.Clamp(Settings.PickupRange.Value, 0f, MaxRange);
-                if (want <= 0f) reason = "zero";   // 0 = keep the game's own per-item value
+                if (!float.IsFinite(want) || want <= 0f) { want = 0f; reason = "zero"; }   // 0 = keep the game's own per-item value
             }
 
             // a scene/level change (or the first frame) invalidates every drop we track
             if (Plugin.LevelEpoch != _epoch)
             {
-                if (_epoch >= 0 && _drops.Count > 0) RevertAll("scene");
+                if (_epoch >= 0) ClearState(); // Never write through an old scene's pooled objects.
                 _epoch = Plugin.LevelEpoch;
             }
 
@@ -162,7 +165,8 @@ internal static class PickupRange
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("pickup"); return; }   // v0.36.1: pass-through during our direct game call
         try
         {
-            if (!_patched || !_on || __instance == null) return;
+            if (!_patched || !_on || _epoch != Plugin.LevelEpoch || !Plugin.InLevel ||
+                !Settings.Enabled.Value || __instance == null) return;
             float want = _want;
             if (want <= 0f) return;
             // Typed interop access in the game's per-drop loop.
@@ -172,27 +176,39 @@ internal static class PickupRange
             if (id == 0) return;
             _seen++;
 
-            if (!_drops.TryGetValue(id, out var d))
+            float cur = drop.AutoPickRange;
+            if (!float.IsFinite(cur)) return;
+            int frame = Time.frameCount;
+            if (!_drops.TryGetValue(id, out var d) ||
+                (!ReferenceEquals(d.Inst, drop) && GameApi.Ptr(d.Inst) != GameApi.Ptr(drop)))
             {
-                float orig = drop.AutoPickRange;
-                d = new Drop { Inst = drop, Orig = orig };
-                // evict the oldest entry(ies) at the cap: restore each one's OWN value first, so a later re-add
-                // of the same drop can never capture our widened value as "original". Stale ids (a drop that was
-                // swept after being picked up) are simply skipped.
+                // A reused id can refer to a different component in this same room.
+                // Leave the old component untouched. A stale queue entry cannot evict its replacement.
+                if (d != null) _drops.Remove(id);
                 while (_drops.Count >= Cap && _fifo.Count > 0)
                 {
-                    int old = _fifo.Dequeue();
-                    if (_drops.TryGetValue(old, out var od)) { Restore(od); _drops.Remove(old); }
+                    var old = _fifo.Dequeue();
+                    if (!_drops.TryGetValue(old.Id, out var current) || !ReferenceEquals(old, current)) continue;
+                    Restore(old);
+                    _drops.Remove(old.Id);
                 }
+                d = new Drop { Inst = drop, Id = id, Orig = cur };
                 _drops[id] = d;
-                _fifo.Enqueue(id);
+                _fifo.Enqueue(d);
             }
-
-            float cur = drop.AutoPickRange;
+            else if (d.Written && cur != d.LastWrite)
+            {
+                // The game refreshed the item. Remember its latest value for the next revert.
+                d.Orig = cur;
+                d.Written = false;
+            }
+            d.LastFrame = frame;
             _readback = cur;
             if (Math.Abs(cur - want) > MinWrite)
             {
                 drop.AutoPickRange = want;
+                d.LastWrite = want;
+                d.Written = true;
                 _writes++;
                 if (!_applyLogged)
                 {
@@ -205,7 +221,7 @@ internal static class PickupRange
             }
 
             // Sample once per ObjectID. Resolve the player's position on the first visit of the sample frame.
-            if (Time.frameCount == _measureFrame && _sampled.Add(id))
+            if (frame == _measureFrame && _sampled.Add(id))
             {
                 if (_sampled.Count == 1)
                 {
@@ -227,8 +243,8 @@ internal static class PickupRange
     {
         try
         {
-            if (d == null || d.Inst == null) return false;
-            if (!GameApi.Alive(d.Inst) || d.Inst.gameTrans == null) return false;   // picked up / destroyed: nothing to restore
+            if (d == null || !d.Written || !GameApi.Alive(d.Inst) || d.Inst.ObjectID != d.Id ||
+                d.Inst.gameTrans == null || d.Inst.AutoPickRange != d.LastWrite) return false;   // picked up / destroyed: nothing to restore
             d.Inst.AutoPickRange = d.Orig;
             return true;
         }
@@ -240,36 +256,53 @@ internal static class PickupRange
         int restored = 0;
         foreach (var kv in _drops) if (Restore(kv.Value)) restored++;
         int n = _drops.Count;
-        _drops.Clear();
-        _fifo.Clear();
-        _measureFrame = -1;
-        _applyLogged = false;
-        _readback = 0f; _widened = 0; _seen = 0; _writes = 0;
+        ClearState();
         Plugin.Heartbeat("PICKUP_REVERT", "restored=" + restored + "/" + n + " want=" + _want.ToString("F1") +
             " reason=" + reason);
     }
 
-    /// <summary>Drop the entries whose drop no longer exists (picked up / destroyed) - no write is attempted.</summary>
+    private static void ClearState()
+    {
+        _drops.Clear();
+        _fifo.Clear();
+        _sampled.Clear();
+        _measureFrame = -1;
+        _measureOrigin = null;
+        _applyLogged = false;
+        _readback = 0f; _widened = 0; _seen = 0; _writes = 0;
+    }
+
+    // The game pools drop components. A non-null gameTrans does not prove the
+    // original entity still exists. Retire inactive entries without touching old scenes.
     private static void SweepDead()
     {
-        try
+        if (_drops.Count == 0) return;
+        _retired.Clear();
+        int frame = Time.frameCount;
+        var dict = NewPlayerManager.PlayerDict;
+        foreach (var kv in _drops)
         {
-            if (_drops.Count == 0) return;
-            List<int> dead = null;
-            foreach (var kv in _drops)
-                if (!GameApi.Alive(kv.Value.Inst) || kv.Value.Inst.gameTrans == null) (dead ??= new List<int>()).Add(kv.Key);
-            if (dead == null) return;
-            foreach (var id in dead) _drops.Remove(id);
-            // the eviction queue must not grow with every drop ever seen: rebuild it (in order) when it does
-            if (_fifo.Count > Cap * 4)
+            var d = kv.Value;
+            if (frame - d.LastFrame <= 2) continue;
+            try
             {
-                var order = new List<int>(_drops.Count);
-                foreach (var id in _fifo) if (_drops.ContainsKey(id)) order.Add(id);
-                _fifo.Clear();
-                foreach (var id in order) _fifo.Enqueue(id);
+                if (!GameApi.Alive(d.Inst) || d.Inst.ObjectID != d.Id || d.Inst.gameTrans == null ||
+                    (dict != null && (!dict.TryGetValue(d.Id, out var entity) || entity == null ||
+                     GameApi.Ptr(entity.DropOPCom) != GameApi.Ptr(d.Inst))))
+                    _retired.Add(kv.Key);
+            }
+            catch { _retired.Add(kv.Key); }
+        }
+        foreach (int id in _retired) _drops.Remove(id);
+        if (_fifo.Count > _drops.Count + 32)
+        {
+            int count = _fifo.Count;
+            while (count-- > 0)
+            {
+                var d = _fifo.Dequeue();
+                if (_drops.TryGetValue(d.Id, out var active) && ReferenceEquals(d, active)) _fifo.Enqueue(d);
             }
         }
-        catch (Exception e) { Err(e); }
     }
 
     private static void Err(Exception e)

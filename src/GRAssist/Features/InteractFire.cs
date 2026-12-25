@@ -32,6 +32,8 @@ internal static class InteractFire
     private const long SummaryMs = 2000;        // the summary line period while clears happen
 
     private static bool _patched;
+    private static int _epoch = -1;
+    private static IntPtr _manager;
     private static bool _on;                    // the gate of the last Tick (the prefix reads it; same main thread)
     private static bool _wrote;                 // we cleared the bool at least once since the gate opened
     private static string _state = "off";       // the last logged gate state
@@ -72,12 +74,13 @@ internal static class InteractFire
     /// the game (fail-open: the original runs with whatever the field holds).</summary>
     private static void BeginTriggerTimerPre(object __instance)
     {
-        if (!_on) return;
+        if (!_on || _epoch != Plugin.LevelEpoch || !Plugin.InLevel) return;
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("interactfire"); return; }   // v0.36.1 rule: pass-through during our direct game call
         try
         {
             _hookCalls++;
-            if (__instance is global::TriggerManager tm && tm.isAtkHide)
+            if (__instance is global::TriggerManager tm && GameApi.Ptr(tm) == _manager &&
+                Settings.Enabled.Value && Settings.MiscInteractWhileFiring.Value && !Extra.HeroDead && tm.isAtkHide)
             {
                 tm.isAtkHide = false;
                 _wrote = true;
@@ -94,6 +97,13 @@ internal static class InteractFire
         global::TriggerManager tm = null;
         try
         {
+            if (_epoch != Plugin.LevelEpoch)
+            {
+                _epoch = Plugin.LevelEpoch;
+                _manager = IntPtr.Zero;
+                _on = _wrote = false;
+                _opType = _opId = -1;
+            }
             string reason = null;
             if (!Settings.Enabled.Value) reason = "master-off";
             else if (!Settings.MiscInteractWhileFiring.Value) reason = "off";
@@ -103,10 +113,16 @@ internal static class InteractFire
             // the static field itself (0x0): TriggerManager.get_instance would construct one. Read only in a level, or to
             // restore what we wrote - never on the menus.
             if (reason == null || _wrote) tm = global::TriggerManager.m_instance;
-            if (reason == null && tm == null) reason = "no-trigger-manager";
-
+            var ptr = GameApi.Ptr(tm);
+            if (reason == null && ptr == IntPtr.Zero) reason = "no-trigger-manager";
+            if (ptr != _manager)
+            {
+                _wrote = false;
+                _opType = _opId = -1;
+                _manager = ptr;
+            }
             bool on = reason == null;
-            if (!on && _on) Restore(tm, reason);
+            if (!on && _wrote) Restore(tm, reason);
             _on = on;
             string state = reason ?? "on";
             if (state != _state)
@@ -145,6 +161,14 @@ internal static class InteractFire
         }
     }
 
+    internal static void Release()
+    {
+        _on = false;
+        if (!_wrote) return;
+        if (_epoch == Plugin.LevelEpoch) Restore(global::TriggerManager.m_instance, "restore");
+        _wrote = false;
+    }
+
     /// <summary>Give the bool the game's own value back - only if we ever wrote it since the gate opened.</summary>
     private static void Restore(global::TriggerManager tm, string reason)
     {
@@ -152,7 +176,8 @@ internal static class InteractFire
         _wrote = false;
         try
         {
-            if (tm == null) { Plugin.Heartbeat("INTERACT_FIRE", "restore skipped reason=" + reason + " (no trigger manager)"); return; }
+            if (_epoch != Plugin.LevelEpoch || _manager == IntPtr.Zero ||
+                GameApi.Ptr(tm) != _manager || tm.isAtkHide) return;
             bool fire = global::HeroAttackCtrl.IsFire;
             tm.isAtkHide = fire;
             Plugin.Heartbeat("INTERACT_FIRE", $"restore isAtkHide={(fire ? 1 : 0)} reason={reason}");

@@ -131,7 +131,7 @@ internal static class ScrollAdvisor
         [25964] = new(Kind.Bad, "怪越少越弱", "Weaker as fewer enemies remain", "少血", "Low HP"),
         [25738] = new(Kind.Bad, "生命上限 −50%，这只怪能计入的伤害少一半", "Half max HP halves the damage pool", "少血", "Low HP"),
         [25748] = new(Kind.Bad, "打中你后弹夹 −25%，多换弹少命中", "Reduces your magazine by 25% on hit", "少弹", "Less ammo"),
-        [25833] = new(Kind.Bad, "打中你后主武器每层降 1 级、最多 8 层（是否掉出封顶待测）", "Lowers weapon level by 1 on hit, up to 8 levels. Effect on cap unknown (cap effect unknown)", "降级", "Level down"),
+        [25833] = new(Kind.Bad, "打中你后主武器每层降 1 级、最多 8 层（是否掉出封顶待测）", "Lowers weapon level by 1 on hit, up to 8 levels. Effect on cap unknown.", "降级", "Level down"),
         [25702] = new(Kind.Bad, "15 米外受伤减半（是否影响封顶后待测）", "Half damage beyond 15 m (cap effect unknown)", "减伤", "Resist"),
         [25743] = new(Kind.Bad, "受伤 −20%（是否影响封顶后待测）", "20% less damage taken (cap effect unknown)", "减伤", "Resist"),
         [25746] = new(Kind.Harmless, "掉血后减伤，实测在封顶之前，封顶时不影响计入", "Damage reduction after HP loss applies before the cap"),
@@ -210,7 +210,10 @@ internal static class ScrollAdvisor
     // ---- 灵气连接: what a scroll would add ------------------------------------------------------------------------
 
     private static readonly Dictionary<int, string> _suitHint = new();   // scroll sid -> "灵气「X」还差 N" / "灵气「X」凑齐"
+    private static readonly Dictionary<int, (int miss, int met, string text)> _suitBest = new();
     private static long _suitNext;
+    private static int _scopeEpoch = -1;
+    private static bool _suitReady;
     private const long SuitMs = 1000;
 
     /// <summary>The best 灵气连接 hint for a scroll: a not-yet-active suit whose unmet SUIT_RELIC condition it is, among the suits
@@ -219,10 +222,13 @@ internal static class ScrollAdvisor
 
     private static void RefreshSuits()
     {
+        _suitReady = false;
         _suitHint.Clear();
         int hero = 0;
         try { hero = global::HeroCtrlMgr.HeroID; } catch { }
-        var best = new Dictionary<int, (int miss, int met, string text)>();
+        if (hero <= 0) return;
+        var best = _suitBest;
+        best.Clear();
         try
         {
             var tsd = global::UIScript.SuitInfoManager.m_instance?.TeamerSuitDict;
@@ -232,15 +238,17 @@ internal static class ScrollAdvisor
             foreach (var kv in all)
             {
                 var o = kv.Value;
-                if (o == null || (int)o.activeState == 2) continue;
+                if (o == null) return;
+                if ((int)o.activeState == 2) continue;
                 var conds = o.Conditions;
-                if (conds == null) continue;
+                if (conds == null) return;
                 var table = BuildProbe.SuitConditions(o.SID);
                 int need = Math.Max(o.NeedConditionCount, 1);
                 foreach (var ck in conds)
                 {
                     var c = ck.Value;
-                    if (c == null || c.Meet != 0 || c.SID <= 0) continue;
+                    if (c == null) return;
+                    if (c.Meet != 0 || c.SID <= 0) continue;
                     if (!IsRelicCondition(table, ck.Key, c.SID)) continue;
                     int miss = Math.Max(0, need - o.curMeetNum - 1);
                     if (o.curMeetNum <= 0 && miss > 0) continue;   // a suit nothing has started is no hint
@@ -253,8 +261,9 @@ internal static class ScrollAdvisor
                 }
             }
         }
-        catch { }
+        catch { return; }
         foreach (var kv in best) _suitHint[kv.Key] = kv.Value.text;
+        _suitReady = true;
     }
 
     /// <summary>A suit condition that is a scroll: the table row says SUIT_RELIC (the game's own type); without the table, only
@@ -296,7 +305,7 @@ internal static class ScrollAdvisor
     {
         try
         {
-            if (sid <= 0) { why = "unreadable"; return false; }
+            if (sid <= 0 || (level != 1 && level != 2)) { why = "unreadable"; return false; }
             if (Keep.Contains(sid)) { why = "keep-list"; return false; }
             int grade = RecycleFeature.OwnedGrade(sid);
             if (grade < 0) { why = "unreadable"; return false; }
@@ -314,7 +323,11 @@ internal static class ScrollAdvisor
                 if (!Settings.AutoDiscardBad.Value) { why = "not-listed"; return false; }
                 if (HeroKind(sid, out _) != Kind.Bad) { why = "not-bad"; return false; }
             }
-            if (Settings.AutoDiscardKeepSuit.Value && SuitHint(sid) != null) { why = "suit"; return false; }
+            if (Settings.AutoDiscardKeepSuit.Value)
+            {
+                if (!_suitReady || _scopeEpoch != Plugin.LevelEpoch) { why = "suit-pending"; return false; }
+                if (SuitHint(sid) != null) { why = "suit"; return false; }
+            }
             why = listed ? "drop-list" : "bad";
             return true;
         }
@@ -350,6 +363,7 @@ internal static class ScrollAdvisor
         int c = action.IndexOf(':');
         if (c < 0 || !int.TryParse(action.Substring(c + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sid) || sid <= 0) return;
         string verb = action.Substring(0, c);
+        if (verb != "keep" && verb != "drop" && verb != "clear") return;
         var drop = new HashSet<int>(Drop);
         var keep = new HashSet<int>(Keep);
         drop.Remove(sid);
@@ -359,6 +373,7 @@ internal static class ScrollAdvisor
         Settings.AutoDiscardIds.Value = Join(drop);
         Settings.AutoDiscardKeepIds.Value = Join(keep);
         Plugin.Heartbeat("SCROLL_LIST", $"{verb} sid={sid} name={Name(sid)} drop=[{Settings.AutoDiscardIds.Value}] keep=[{Settings.AutoDiscardKeepIds.Value}]");
+        _dropTags.Clear();
         _groundNext = 0;   // the list shows the change at once
     }
 
@@ -371,7 +386,7 @@ internal static class ScrollAdvisor
 
     // ---- ESP tags (main thread, EspFeature) --------------------------------------------------------------------
 
-    private struct Cached { public string Tag; public long Until; public int Sid; }
+    private struct Cached { public string Tag; public long Until; public int Sid; public IntPtr Ptr; }
     private static readonly Dictionary<int, Cached> _dropTags = new(), _enemyTags = new();
     private static int _tagEpoch = -1;
     private const long TagMs = 1000, EnemyTagMs = 2000;
@@ -391,23 +406,23 @@ internal static class ScrollAdvisor
                 if (!Settings.ScrollHints.Value) return "";
                 int ft = (int)o.FightType;
                 if (ft != EspTables.FIGHTTYPE_NWARRIOR_DROP_RELIC && ft != EspTables.FIGHTTYPE_NWARRIOR_DROP_RELIC_CURSE) return "";
-                if (_dropTags.TryGetValue(id, out var c) && now < c.Until) return c.Tag;
+                if (_dropTags.TryGetValue(id, out var c) && now < c.Until && c.Ptr == GameApi.Ptr(o)) return c.Tag;
                 var drop = o.DropOPCom;
                 int sid = drop != null ? drop.DropFirstItemSID : 0;
                 int level = drop != null ? drop.ItemLevel : 1;
                 string tag = sid > 0 ? Tag(sid) : "";
                 if (sid > 0 && Settings.AutoDiscardScrolls.Value && Verdict(sid, level, out _)) tag += T("·将丢弃", " · Discard pending");
                 if (_dropTags.Count > 512) _dropTags.Clear();
-                _dropTags[id] = new Cached { Tag = tag, Until = now + TagMs, Sid = sid };
+                _dropTags[id] = new Cached { Tag = tag, Ptr = GameApi.Ptr(o), Until = now + TagMs, Sid = sid };
                 return tag;
             }
             if (cat == EspCategory.Enemy)
             {
                 if (!Settings.MonsterRelicHints.Value) return "";
-                if (_enemyTags.TryGetValue(id, out var c) && now < c.Until) return c.Tag;
+                if (_enemyTags.TryGetValue(id, out var c) && now < c.Until && c.Ptr == GameApi.Ptr(o)) return c.Tag;
                 string tag = EnemyTag(o);
                 if (_enemyTags.Count > 512) _enemyTags.Clear();
-                _enemyTags[id] = new Cached { Tag = tag, Until = now + EnemyTagMs };
+                _enemyTags[id] = new Cached { Tag = tag, Ptr = GameApi.Ptr(o), Until = now + EnemyTagMs };
                 return tag;
             }
         }
@@ -423,10 +438,13 @@ internal static class ScrollAdvisor
         if (d == null || d.Count == 0) return "";
         var sb = new StringBuilder(16);
         int n = 0;
+        string first = null, second = null;
         foreach (var kv in d)
         {
             MonsterKind(kv.Key, out _, out string tag);
-            if (tag.Length == 0 || sb.ToString().Contains(tag)) continue;
+            if (string.IsNullOrEmpty(tag) || tag == first || tag == second) continue;
+            if (n == 0) first = tag;
+            else second = tag;
             sb.Append('·').Append(tag);
             if (++n >= 3) break;
         }
@@ -439,7 +457,8 @@ internal static class ScrollAdvisor
     {
         public string Text;
         public uint Col;
-        public int Sid;
+        public int Sid, ObjectId;
+        public bool HasRule;
     }
 
     internal sealed class Overlay
@@ -469,14 +488,27 @@ internal static class ScrollAdvisor
     {
         try
         {
-            if (_labelsEnglish != English)
+            if (_labelsEnglish != English || _scopeEpoch != Plugin.LevelEpoch)
             {
+                _scopeEpoch = Plugin.LevelEpoch;
+                _suitReady = false;
+                _suitHint.Clear();
+                _suitBest.Clear();
+                Current = null;
+                Ground = Array.Empty<Line>();
                 _labelsEnglish = English;
                 _dropTags.Clear();
                 _enemyTags.Clear();
                 _suitNext = _groundNext = _next = 0;
             }
-            if (!Settings.Enabled.Value) { Current = null; return; }
+            if (!Settings.Enabled.Value || !Plugin.InLevel)
+            {
+                Current = null;
+                Ground = Array.Empty<Line>();
+                _suitReady = false;
+                _suitNext = _groundNext = _next = 0;
+                return;
+            }
             long now = Environment.TickCount64;
             if (now >= _suitNext && Plugin.InLevel && (Settings.ScrollHints.Value || Settings.AutoDiscardScrolls.Value))
             {
@@ -491,7 +523,7 @@ internal static class ScrollAdvisor
             if (now >= _groundNext)
             {
                 _groundNext = now + GroundMs;
-                Ground = Plugin.InLevel && (Plugin.MenuOpen || Settings.AutoDiscardScrolls.Value) && Settings.ScrollHints.Value
+                Ground = Plugin.MenuOpen && (Settings.ScrollHints.Value || Settings.AutoDiscardScrolls.Value)
                     ? ReadGround() : Array.Empty<Line>();
             }
         }
@@ -752,7 +784,8 @@ internal static class ScrollAdvisor
                 sb.Append(" · ").Append(go ? T("会丢弃", "Discard") : T("保留", "Keep")).Append(T("（", " (")).Append(VerdictWord(vwhy)).Append(T("）", ")"));
                 if (InDropList(sid)) sb.Append(T(" · 在丢弃名单", " · On discard list"));
                 if (InKeepList(sid)) sb.Append(T(" · 在保留名单", " · On keep list"));
-                rows.Add(new Line { Text = sb.ToString(), Col = ColorOf(k), Sid = sid });
+                rows.Add(new Line { Text = sb.ToString(), Col = ColorOf(k), Sid = sid,
+                    ObjectId = o.ObjectID, HasRule = InDropList(sid) || InKeepList(sid) });
                 if (rows.Count >= 24) break;
             }
         }
@@ -771,6 +804,7 @@ internal static class ScrollAdvisor
         "bad" => T("不建议", "poor pick"),
         "not-bad" => T("没在名单里", "unlisted"),
         "not-listed" => T("没在名单里", "unlisted"),
+        "suit-pending" => T("暂未读到灵气信息", "link data pending"),
         "suit" => T("能凑灵气连接", "advances a Spiritual Link"),
         _ => T("读不到", "unknown"),
     };

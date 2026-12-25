@@ -44,12 +44,13 @@ namespace GRAssist;
 /// <item>steering stops after <c>m_distance</c> metres of path (the game ends a bullet on its straight-line distance,
 /// which a curving bullet may never reach) or 3 s.</item>
 /// </list>
-/// Discipline: no camera write; only our own rays (IsLocal); the speed (magnitude) is untouched; inert when off. The
-/// same prefix reads the live ray's <c>m_speed</c> for the predictive lead (BulletSpeed R1) - a read, never a write.
+/// Tracking never changes speed. The shared prefix samples the native speed for BulletSpeed R1 before
+/// InstantHit can temporarily change the first step. The same detour restores it on return or exception.
 /// </summary>
 internal static class BulletTracking
 {
     private static bool _patched;
+    internal static bool Patched => _patched;
     private static int _applies, _skips, _rays, _bound, _rebinds, _released, _expired, _newShots;
     private static float _lastApplyLog, _lastSkipLog;
 
@@ -61,6 +62,7 @@ internal static class BulletTracking
     private struct Bind
     {
         public Vector3 CheckStart;
+        public IntPtr InstantBullet; // CBullet allocated by Enable for this shot, even on a pooled cartoon
         public float Born;
         public float Path;
         public bool Has;            // bound to a target
@@ -118,13 +120,16 @@ internal static class BulletTracking
     {
         why = null;
         if (!On || !_patched) { why = "off"; return false; }
+        if (!ShotControl.Allowed()) { why = "inactive"; return false; }
         if (sol == null || !sol.Fresh(now)) { why = "no-target"; return false; }
-        if (sol.Distance > Range) { why = "range"; return false; }
+        if (!ShotControl.Registered(sol)) { why = "target-changed"; return false; }
+        float range = Range;
+        if (!Ballistics.Finite(range) || !Ballistics.Finite(sol.Distance) || sol.Distance > range) { why = "range"; return false; }
         if (Eff.AimVisible && !sol.Visible) { why = "not-visible"; return false; }
         Vector3 to = aim - origin;
-        if (to.sqrMagnitude < 0.0025f) { why = "degenerate"; return false; }
+        if (!Ballistics.Finite(to) || !Ballistics.Finite(fwd) || to.sqrMagnitude < 0.0025f) { why = "degenerate"; return false; }
         float need = Vector3.Angle(fwd, to);
-        if (need > FovDeg) { why = "fov"; return false; }
+        if (!Ballistics.Finite(need) || !Ballistics.Finite(FovDeg) || need > FovDeg) { why = "fov"; return false; }
         float turn = TurnDegPerSec;
         if (turn <= 0f) return true;
         if (sol.Speed <= 0f) { why = "turn-limited-unknown-speed"; return false; }
@@ -159,13 +164,15 @@ internal static class BulletTracking
                 var harmony = new Harmony("gra.assist.bullettrack");
                 var pre = new HarmonyMethod(typeof(BulletTracking).GetMethod(nameof(HitTargetCtrlPre),
                     BindingFlags.Static | BindingFlags.NonPublic));
-                harmony.Patch(m, prefix: pre);
+                var end = new HarmonyMethod(typeof(BulletTracking).GetMethod(nameof(HitTargetCtrlEnd),
+                    BindingFlags.Static | BindingFlags.NonPublic));
+                harmony.Patch(m, prefix: pre, finalizer: end);
                 _patched = true;
             }
             Plugin.Heartbeat("TRACK_PATCH", _patched
                 ? "1/1 RayCastCartoon.HitTargetCtrl/1 (rva=" + HookGuard.RvaText(m) + ") -> prefix steers m_checkbulletattdir " +
-                  "(0x150, the hit test) + m_showbulletattdir (0x168, the tracer) of OUR rays while enabled"
-                : "0/1 RayCastCartoon.HitTargetCtrl/1 NOT bound - 子弹追踪 is inert");
+                  "(0x150, the hit test) + m_showbulletattdir (0x168, the tracer), instant speed restored by finalizer"
+                : "0/1 RayCastCartoon.HitTargetCtrl/1 NOT bound - 子弹追踪 / 子弹瞬击 inactive");
         }
         catch (Exception e)
         {
@@ -175,20 +182,22 @@ internal static class BulletTracking
     }
 
     /// <summary>The steering. Runs BEFORE HitTargetCtrl reads 0x150 (hit test) and UpdateRay reads 0x168 (tracer).</summary>
-    private static void HitTargetCtrlPre(object skill, object __instance)
+    private static void HitTargetCtrlPre(object skill, object __instance, ref InstantHit.SpeedChange __state)
     {
+        __state = default;
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("track"); return; }   // v0.36.1: pass-through during our direct game call
         try
         {
             if (!_patched) return;
             bool on = On;
+            bool instant = InstantHit.Active;
             bool predict = false;
             try { predict = Eff.Predict; } catch { }
-            if (!on && !predict) return;                            // fully inert: nothing to steer, no speed to note
+            if (!on && !predict && !instant) return;
             using var timing = CombatPerf.Measure(CombatPerf.Area.Tracking);
             if (__instance is not global::SkillBolt.RayCastCartoon ray) return;
+            if (!ShotControl.Allowed()) { if (on) Skip("inactive"); return; }
             if (!NoSpreadGate.IsLocal(skill, out _)) return;        // the ctrl path is ours; teammates are rejected
-            if (!Plugin.InLevel || Extra.HeroDead) { if (on) Skip("not-in-level-or-dead"); return; }
 
             if (_bindEpoch != Plugin.LevelEpoch) { _binds.Clear(); _bindEpoch = Plugin.LevelEpoch; }
             float now = Time.realtimeSinceStartup;
@@ -201,9 +210,18 @@ internal static class BulletTracking
             Vector3 pos = ray.m_checkbulletnowpos;
             Vector3 checkStart = ray.m_checkStart;
             bool atStart = (pos - checkStart).sqrMagnitude < 1e-8f;
+            if (!atStart && !on && !predict) return;
             bool known = _binds.TryGetValue(key, out var b);
+            // Prune can evict a completed instant binding while its piercing remainder is still
+            // flying. In instant mode only a shot at the start may acquire a new tracking record.
+            if (instant && !known && !atStart) return;
+            // A pre-hit can leave the ray at its start. Never treat the next update of that same
+            // CBullet as a second shot. A pooled cartoon's next Enable creates a different CBullet.
+            bool freshRay = instant && pos.x == checkStart.x && pos.y == checkStart.y && pos.z == checkStart.z;
+            IntPtr bullet = freshRay ? GameApi.Ptr(ray.m_bullet) : IntPtr.Zero;
+            bool tried = known && bullet != IntPtr.Zero && b.InstantBullet == bullet;
             float speed = ray.m_speed;
-            if (!known || atStart)
+            if (!known || (atStart && !tried))
             {
                 b = new Bind { CheckStart = checkStart, Born = now };
                 _newShots++;
@@ -211,6 +229,16 @@ internal static class BulletTracking
                 if (_binds.Count >= MaxBinds) Prune(now);
             }
             else if (!b.Done && now - b.Born > MaxLife) { b.Done = true; _expired++; }
+            if (bullet != IntPtr.Zero && !tried)
+            {
+                b.InstantBullet = bullet;
+                if (InstantHit.TryApply(ray, skill, bullet, pos, speed, now, ref __state))
+                {
+                    b.Done = true; // no lead, turn, or second bind for the remainder of this shot
+                    _binds[key] = b;
+                    return;
+                }
+            }
             if (!on || b.Done) { _binds[key] = b; return; }
             int ext = (int)ray.m_extCheck;
             if (ray.UsePreHit && ext != GO_EXT_CHECK_MULTI) { _binds[key] = b; return; }   // this frame registers the pre-hit
@@ -298,6 +326,14 @@ internal static class BulletTracking
         catch { }
     }
 
+    // A void finalizer preserves the original return value and exceptions. Never gate restoration
+    // on focus, settings, or HookGuard.InGameCall. Those can change inside the native invocation.
+    private static void HitTargetCtrlEnd(object __instance, InstantHit.SpeedChange __state)
+    {
+        if (__state.Bullet != IntPtr.Zero && __instance is global::SkillBolt.RayCastCartoon ray)
+            InstantHit.Restore(ray, __state);
+    }
+
     // GO_ENUM.EXT_CHECK values seen in HitTargetCtrl's branches (evidence §2.2/§7.3): 2 = multi-ray with barriers
     // (the pre-hit is ignored there), 4 = the whole distance in one frame.
     private const int GO_EXT_CHECK_MULTI = 2;
@@ -310,13 +346,15 @@ internal static class BulletTracking
         // constant reasons only: this runs every frame for every unbound bullet of ours (no per-frame formatting)
         why = null;
         if (sol == null || !sol.Fresh(now)) { why = "no-target"; return false; }
-        if (sol.Distance > Range) { why = "range"; return false; }
+        if (!ShotControl.Registered(sol)) { why = "target-changed"; return false; }
+        float range = Range;
+        if (!Ballistics.Finite(range) || !Ballistics.Finite(sol.Distance) || sol.Distance > range) { why = "range"; return false; }
         if (Eff.AimVisible && !sol.Visible) { why = "not-visible"; return false; }
         Vector3 live = sol.Live(now);
         Vector3 to = live - pos;
-        if (to.sqrMagnitude < 1e-4f) { why = "degenerate"; return false; }
+        if (!Ballistics.Finite(to) || !Ballistics.Finite(dir) || to.sqrMagnitude < 1e-4f) { why = "degenerate"; return false; }
         float ang = Vector3.Angle(dir, to);
-        if (ang > FovDeg) { why = "fov"; return false; }
+        if (!Ballistics.Finite(ang) || !Ballistics.Finite(FovDeg) || ang > FovDeg) { why = "fov"; return false; }
         b.Has = true;
         b.TargetId = sol.TargetId;
         b.ObjPtr = sol.ObjPtr;
@@ -331,19 +369,21 @@ internal static class BulletTracking
         return true;
     }
 
-    /// <summary>The bound target is still a valid aim: the live solution's target (alive by construction), or a
-    /// non-current target whose proxy is alive, unchanged and not dead. v0.37.6: a hidden model (IsHide - stealth /
+    /// <summary>A bound target must still be registered, unchanged and alive, including between
+    /// the last solution refresh and a projectile update. v0.37.6: a hidden model (IsHide - stealth /
     /// smoke) no longer unbinds it; the monster is still hittable (hidden-monster-evidence.md).</summary>
     private static bool TargetAlive(ref Bind b, AimSolution sol, float now)
     {
         if (b.Epoch != Plugin.LevelEpoch) return false;
         if (b.Objective != ZhuLongTargets.Kind.None && (!Eff.Auto || sol == null ||
             !sol.Fresh(now) || sol.TargetId != b.TargetId || sol.ObjPtr != b.ObjPtr)) return false;
-        if (sol != null && sol.Fresh(now) && sol.TargetId == b.TargetId && sol.ObjPtr == b.ObjPtr) return true;
+        if (sol != null && sol.Fresh(now) && sol.TargetId == b.TargetId && sol.ObjPtr != b.ObjPtr) return false;
         try
         {
+            if (b.ObjPtr == IntPtr.Zero || GameApi.Ptr(global::NewPlayerManager.GetPlayer(b.TargetId)) != b.ObjPtr)
+                return false;
             var o = b.Obj;
-            if (o == null || !GameApi.Alive(o) || GameApi.Ptr(o) != b.ObjPtr) return false;
+            if (o == null || !GameApi.Alive(o) || GameApi.Ptr(o) != b.ObjPtr || o.ObjectID != b.TargetId) return false;
             var p = o.playerProp;
             if (p != null && p.Dead != 0) return false;
             return b.Anchor.TryEval(out _);

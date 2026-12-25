@@ -20,6 +20,7 @@ public partial class Plugin
     /// </summary>
     private static void MenuTick()
     {
+        if (_capture != null || !SafeFocused() || (ShopVisible && !_menuOpen)) return;
         if (Settings.MenuKeyCode != KeyCode.None && Input.GetKeyDown(Settings.MenuKeyCode)) ToggleMenu("primary");
         else if (Settings.MenuFallbackCode != KeyCode.None && Input.GetKeyDown(Settings.MenuFallbackCode)) ToggleMenu("fallback");
     }
@@ -27,6 +28,7 @@ public partial class Plugin
     private static void ToggleMenu(string which)
     {
         _menuOpen = !_menuOpen;
+        if (!_menuOpen) CancelCapture("menu-closed");
         Heartbeat("MENU_TOGGLE", $"{(_menuOpen ? "open" : "close")} via {which} key frame={Time.frameCount} scene={SafeScene()} shopBlock={ShopOpen} shopVisible={ShopVisible}");
         // v0.7.0: one line per open/close that also names which renderer owns the panel.
         Heartbeat("GUI_IMGUI", $"{(_menuOpen ? "open" : "close")} backend={(ImGuiBackend.Active ? "imgui" : "imgui-inactive(no-ui)")}" +
@@ -71,7 +73,8 @@ public partial class Plugin
             bool wantHide = false;
             try
             {
-                wantHide = Settings.HideGameCursor.Value && _menuOpen && Application.isFocused;
+                wantHide = Settings.Enabled.Value && Settings.HideGameCursor.Value && _menuOpen &&
+                    !_shopVisible && ImGuiBackend.Active && Application.isFocused;
             }
             catch { }
             if (wantHide != HideCursorActive)
@@ -109,7 +112,9 @@ public partial class Plugin
 
     // ---- v0.6.0 in-menu key capture ----------------------------------------------------------
 
-    private static string _capture;
+    private static int _captureFrame = -1;
+    internal static bool CapturedInput => _capture != null || _captureFrame == Time.frameCount;
+    private static volatile string _capture;
 
     // ---- v0.7.4 (item D): focus / pause guard ------------------------------------------------
 
@@ -248,7 +253,7 @@ public partial class Plugin
         // same action the player would take.
         // v0.14.1 (A): NEVER tap ESC while a shop/merchant panel is up - ESC would toggle the game's pause menu
         // on top of the shop instead of closing it (the reported freeze).
-        if (!Settings.RecoverPaused.Value) return;
+        if (!Settings.Enabled.Value || !Settings.RecoverPaused.Value) return;
         if (!focused || _menuOpen || _capture != null) return;
         if (shop)
         {
@@ -273,7 +278,7 @@ public partial class Plugin
         // reward and map panels, story pauses - only shops are recognised by name) belongs to the game, and an ESC
         // there closes or opens the wrong panel. Only tap when a focus loss happened during this frozen episode or
         // up to AltTabWindow seconds before it began.
-        bool afterAltTab = _lastFocusLossAt >= 0f && _lastFocusLossAt >= _frozenSince - AltTabWindow;
+        bool afterAltTab = _lastFocusLossAt >= 0f && Math.Abs(_lastFocusLossAt - _frozenSince) <= AltTabWindow;
         if (!afterAltTab)
         {
             if (!_recoverSkipLogged)
@@ -285,6 +290,7 @@ public partial class Plugin
         }
         if (now - _lastRecover < 5f) return;
         _lastRecover = now;
+        _lastFocusLossAt = -1f; // At most one recovery attempt per focus loss.
         bool ok = NativeInput.KeyTap(0x1B);   // VK_ESCAPE
         Heartbeat("PAUSE_RECOVER", $"esc-tap reason=ts0-not-resuming pausedPanel={panel} ok={ok} " +
             $"focused={focused} menu={_menuOpen} frozen={now - _frozenSince:F1}s ts={ts:F2}");
@@ -404,8 +410,8 @@ public partial class Plugin
     /// GameResume(string), CheckReadyPause/Resume(), SetPauseActive(bool). Read-only here.</summary>
     private static bool PausePanelShown()
     {
-        try { return GameApi.Bool(GameApi.GetStatic("PCPauseManager", "IsShowPausePanel")); }
-        catch { return false; }
+        try { return global::PCPauseManager.IsShowPausePanel; }
+        catch { return true; }
     }
 
     private static string PauseAsking()
@@ -425,6 +431,7 @@ public partial class Plugin
 
     internal static void StartCapture(string which)
     {
+        if (!_menuOpen || !SafeFocused() || ShopOpen || Time.timeScale <= 0f) return;
         _capture = which;
         // v0.7.1: let mouse messages through to Unity while capturing, otherwise the native WndProc swallows
         // them (ImGui owns the mouse while the panel is open) and a side-button click can never be seen.
@@ -439,6 +446,8 @@ public partial class Plugin
     private static void CaptureTick()
     {
         if (_capture == null) return;
+        _captureFrame = Time.frameCount;
+        if (!_menuOpen || !SafeFocused() || ShopOpen || Time.timeScale <= 0f) { CancelCapture("unavailable"); return; }
         try
         {
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -451,7 +460,7 @@ public partial class Plugin
             var token = Binds.Capture(ImGuiBackend.MouseDownMask(), out var source);
             if (token == null) return;
             string which = _capture;
-            bool keyboardOnly = which == "menu" || which == "menufb" || which == "recycle" || which == "auto";
+            bool keyboardOnly = which == "menu" || which == "menufb" || which == "recycle" || which == "auto" || which == "flight";
             // v0.33.0 (review: menu key could become Mouse0): the menu keys and the recycle key are KEYBOARD keys
             // (Settings parses them as UnityEngine.KeyCode) - a mouse button there would toggle the panel / fire the
             // recycle on every click. A mouse press is ignored and the capture keeps waiting for a key.
@@ -464,7 +473,8 @@ public partial class Plugin
             else if (which == "autofire") Settings.AutoFireBind.Value = token;
             else if (which == "bhop") Settings.BhopBind.Value = token;          // v0.24.0: 连跳绑定
             else if (which == "recycle") Settings.RecycleKey.Value = token;     // v0.25.0: 回收按键
-            else if (which == "auto") Settings.AutoCombatKey.Value = token;     // v0.35.0: 自动战斗切换键
+            else if (which == "auto") Settings.AutoCombatKey.Value = token;
+            else if (which == "flight") Settings.FlightKey.Value = token;
             else if (which == "menu") Settings.MenuKey.Value = token;
             else if (which == "menufb") Settings.MenuKeyFallback.Value = token;
             else Heartbeat("BIND_CAPTURE", $"{which}: unknown capture target, nothing written");

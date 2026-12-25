@@ -7,7 +7,7 @@ namespace GRAssist;
 internal sealed class SmithBatch
 {
     internal enum Decision { Wait, Order, Stop }
-    internal readonly record struct Target(int Epoch, long Panel, bool Main, int ItemId);
+    internal readonly record struct Target(int Epoch, long Panel, bool Main, int ItemId, long ItemPtr);
     internal readonly record struct Offer(int Grade, int Copper, int Cost, int Left, string Blocked);
 
     private const int ConfirmMs = 3000, SettleMs = 125, LastRebateMs = 650;
@@ -41,7 +41,7 @@ internal sealed class SmithBatch
     internal Decision Poll(Target weapon, Offer offer, long now)
     {
         if (!Active) return Decision.Stop;
-        if (weapon != Weapon || weapon.ItemId <= 0) return Stop("weapon-changed");
+        if (weapon != Weapon || weapon.ItemId <= 0 || weapon.ItemPtr == 0) return Stop("weapon-changed");
         if (offer.Grade < Grade) return Stop("grade-changed");
         if (_waiting && offer.Grade == Grade)
             return now - _orderedAt >= ConfirmMs ? Stop("no-confirmation") : Decision.Wait;
@@ -60,6 +60,7 @@ internal sealed class SmithBatch
         if (offer != _last) { _last = offer; _changedAt = now; }
         string why = offer.Blocked;
         if (offer.Left <= 0) why = "no-uses";
+        else if (offer.Cost < 0) why ??= "invalid-price";
         else if (offer.Copper < 0) why = "unknown-balance";
         else if (offer.Copper < offer.Cost) why = "insufficient";
         if (now - _changedAt < (why == null ? SettleMs : LastRebateMs)) return Decision.Wait;

@@ -191,7 +191,7 @@ internal sealed class AimSolution
     public float LeadMs;
     public float MaxLeadDeg;
 
-    public bool Fresh(float now) => Valid && TargetId >= 0 && now - SampleTime <= Ttl &&
+    public bool Fresh(float now) => Valid && TargetId >= 0 && now >= SampleTime && now - SampleTime <= Ttl &&
         Epoch == Plugin.LevelEpoch && (Objective == ZhuLongTargets.Kind.None || Eff.Auto);
 
     public void Clear()

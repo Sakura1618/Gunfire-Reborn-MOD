@@ -184,6 +184,7 @@ internal static class DamageProbe
     // ---- main thread only
     private static bool _on;
     private static string _gateLogged;
+    private static int _guessFrame = -1;
     private static int _heroId, _curSid, _epoch = -1;
     private static readonly Acc[] _acc = new Acc[MaxSrc];
     private static readonly Dictionary<long, int>[] _top = new Dictionary<long, int>[MaxSrc];
@@ -457,6 +458,7 @@ internal static class DamageProbe
             }
             catch { }
             s = Index(KSummon, sid, 0);
+            if (_summon.Count >= ActCacheMax) _summon.Clear();
             _summon[att] = s;
             return s;
         }
@@ -468,6 +470,13 @@ internal static class DamageProbe
             _act[key] = src;
         }
         if (src >= 0) return src;
+        // This fallback is used only for an unresolved action. Do not attribute
+        // a shot immediately after a weapon switch to the half-second-old snapshot.
+        if (_guessFrame != UnityEngine.Time.frameCount)
+        {
+            _guessFrame = UnityEngine.Time.frameCount;
+            try { _curSid = global::HeroCtrlMgr.HeroObj?.PlayerCom?.CurWeaponSID ?? 0; } catch { _curSid = 0; }
+        }
         if (_curSid != _guessSid)
         {
             _guessSid = _curSid;
@@ -772,6 +781,8 @@ internal static class DamageProbe
             {
                 bool first = _epoch == -1;
                 _epoch = ep;
+                _nextHero = _nextPanel = _nextSweep = _nextSnap = 0;
+                _heroId = _curSid = 0;
                 _act.Clear();      // action numbers are reused; summons are new objects every level
                 _summon.Clear();
                 Sweep(true);       // the old level's victims are gone
@@ -791,7 +802,7 @@ internal static class DamageProbe
                 _pendingRestart = null;
                 if (_autoSeg && _all.Packets > 0) Restart(r);
             }
-            if (now >= _nextHero)
+            if (Plugin.InLevel && now >= _nextHero)
             {
                 _nextHero = now + 500;
                 try { _heroId = global::HeroCtrlMgr.HeroID; } catch { }
@@ -838,7 +849,7 @@ internal static class DamageProbe
         _summon.Clear();
         for (int i = 0; i < _extraIdx.Length; i++) _extraIdx[i] = -1;
         _guessSid = int.MinValue;
-        _guessIdx = -1;
+        _guessIdx = _guessFrame = -1;
         Array.Clear(_typeBits, 0, _typeBits.Length);
         Array.Clear(_part, 0, _part.Length);
         Array.Clear(_extra, 0, _extra.Length);
@@ -858,6 +869,12 @@ internal static class DamageProbe
         _byRelic.Clear();
         _startMs = _lastSec = 0;
         _activeSec = 0;
+        _pendingRestart = null;
+        _segBoss = 0;
+        _segScene = null;
+        _nextSnap = _nextPanel = _nextHero = _nextSweep = 0;
+        _view = null;
+        _hud1 = _hud2 = null;
         _version++;
     }
 
@@ -1050,7 +1067,7 @@ internal static class DamageProbe
         if (final)
         {
             s.Scene = _segScene;
-            s.Build = (BuildProbe.ShortText ?? "").Replace('\n', '／');
+            s.Build = BuildProbe.ShortText ?? "";
         }
         _snapVersion = _version;
         return s;
@@ -1228,7 +1245,7 @@ internal static class DamageProbe
               .Append(" | ").Append(Common(s.AllTop1, s.AllTop1Cnt, s.All.Hits))
               .Append(" | ").Append(top)
               .Append(" | ").Append(s.KillAll.Full > 0 ? N0(s.KillAll.Full) + " 只 " + Ratio(s.KillAll.FullDealt, s.KillAll.FullPool) : "-")
-              .Append(" | ").Append(string.IsNullOrEmpty(s.Build) ? "-" : s.Build)
+              .Append(" | ").Append(string.IsNullOrEmpty(s.Build) ? "-" : s.Build.Replace('\r', ' ').Replace('\n', '／'))
               .Append('\n');
             File.AppendAllText(p, sb.ToString(), Encoding.UTF8);
         }
@@ -1535,7 +1552,7 @@ internal static class DamageProbe
         if (layer != null) sb.Append(layer).Append('\n');
         if (s.Final)
         {
-            string build = BuildProbe.ShortText;
+            string build = s.Build;
             if (!string.IsNullOrEmpty(build)) sb.Append('\n').Append("这一次测量时的构筑：\n").Append(build).Append('\n');
         }
         sb.Append("说明：单发 = iHP / 合并命中数；实例 = 命中次数；秒伤、实例/秒按「有伤害的秒数」算；弱点倍率 = 弱点平均单发 / 普通平均单发（只算幸运取值 0–9 的命中，封顶时会偏低）。\n");

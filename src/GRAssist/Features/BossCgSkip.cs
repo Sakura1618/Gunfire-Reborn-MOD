@@ -49,6 +49,7 @@ internal static class BossCgSkip
     private static bool _hpAtStart;               // the HP panel was already up when the CG started (phase CG)
     private static bool _voteSeen;                // someone pressed the game's skip key during this CG
     private static float _voteAt;
+    private static int _epoch = -1;
     private static int _doneAction;               // the CG we already handled (ended early, or gave up on)
     private static bool _ended;                   // _doneAction was ended early by us
     private static float _endedAt;
@@ -63,6 +64,12 @@ internal static class BossCgSkip
     {
         try
         {
+            if (_epoch != Plugin.LevelEpoch)
+            {
+                _epoch = Plugin.LevelEpoch;
+                Forget();
+                _nextPoll = 0f;
+            }
             if (!Settings.Enabled.Value || !Settings.MiscAutoSkipBossCG.Value) { Forget(); return; }
 
             float now = Time.realtimeSinceStartup;
@@ -90,7 +97,7 @@ internal static class BossCgSkip
             }
             _nextPoll = now + PollCg;
 
-            if (actionId != _cgAction)
+            if (actionId != _cgAction || behaviorId != _cgBehavior)
             {
                 if (_cgAction != 0) Ended(now, "replaced");
                 Begin(now, behaviorId, actionId);
@@ -247,7 +254,7 @@ internal static class BossCgSkip
         _afterAt = now + AfterDelay;
         _afterBehavior = _cgBehavior;
         _afterBy = by;
-        _cgAction = _cgBehavior = 0;
+        _cgAction = _cgBehavior = _doneAction = 0;
     }
 
     /// <summary>One line after a CG end: did the HUD come back and is the boss HP panel up?</summary>

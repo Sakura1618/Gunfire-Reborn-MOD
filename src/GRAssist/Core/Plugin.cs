@@ -56,17 +56,18 @@ public partial class Plugin : BasePlugin
 
     private static GRAssistBehaviour _behaviour;
     private static int _lastDriveFrame = -1;
-    private static bool _menuOpen;
+    private static volatile bool _menuOpen;
 
     // ---- ImGui backend state (read from the render thread) -----------------------------------
     internal static bool MenuOpen => _menuOpen;
     internal static string Capturing => _capture;
     // v0.35.0: only the HUD's snapshots are left - the panel shows no live status any more (the 调试 page's raw block,
     // the 子弹 page's counters, the trigger settle / route, the bhop / third-person status rows are gone with their pages).
-    internal static bool AimActiveSnapshot;
-    internal static int AimTargetSnapshot = -1;
-    internal static float AimDistSnapshot;                 // v0.18.0: the HUD's target distance (m)
-    internal static bool AutoFireFiringSnapshot;
+    internal static volatile bool AimActiveSnapshot;
+    internal static volatile int AimTargetSnapshot = -1;
+    internal static volatile float AimDistSnapshot;                 // v0.18.0: the HUD's target distance (m)
+    internal static volatile bool AutoFireFiringSnapshot;
+    internal static volatile bool FlightActiveSnapshot, InstantActiveSnapshot;
     private static bool _imguiActiveLogged;
     private static double _lastStatusRefresh;
     private static bool _cursorHiddenByUs;
@@ -106,7 +107,12 @@ public partial class Plugin : BasePlugin
         GameApi.Index();
 
         try { Settings.Bind(Config); Heartbeat("CONFIG", $"bound ({Config.ConfigFilePath})"); }
-        catch (Exception e) { PluginLog.LogError("[config] bind failed: " + e); Heartbeat("CONFIG_ERR", e.Message); }
+        catch (Exception e)
+        {
+            PluginLog.LogError("[config] bind failed: " + e);
+            Heartbeat("CONFIG_ERR", e.Message);
+            return; // Never start feature hooks with a partially bound configuration.
+        }
 
         // T2(b): prove once, at startup, which keys the menu actually listens for.
         Heartbeat("MENU_KEY",
@@ -141,6 +147,7 @@ public partial class Plugin : BasePlugin
         NoSpreadVisual.Patch(); // v0.23.1: Sight_logic.Recoil/UpdateBulletTrack prefixes -> hold the crosshair bloom
         NoticeSkip.Patch();     // v0.21.0: true skip - MainProcess.Init*Notice.Start + LoadingNoticePanel_Logic.ShowNotice
         PickupRange.Patch();    // v0.19.0: postfix on OCDrop.OCDropBase.UpdateGuidanceEffect (drop pickup range)
+        Flight.Patch();
         MoveSpeed.Patch();      // v0.37.0: 移速调节 - postfix on HeroMoveMotor.GetDesiredHorizontalVelocity (only while enabled)
         InteractFire.Patch();   // v0.37.7: 开火时可互动 - prefix on TriggerManager.BeginTriggerTimer (only while enabled)
         DemonDrop.Patch();      // v0.39.0: 自动激活妖气掉落物 - pre+post on OCDrop.OCDropDemon.CanOPTimerCallBack (only while enabled)
@@ -230,7 +237,7 @@ public partial class Plugin : BasePlugin
             {
                 var t = GameApi.T(name);
                 if (t == null) { PluginLog.LogWarning($"[tick] target {name} not found"); continue; }
-                var m = t.GetMethod("Update", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                var m = HookGuard.Resolve(t, "Update", "");
                 if (m == null) { PluginLog.LogWarning($"[tick] {name}.Update not found"); continue; }
                 // v0.18.1: a 0-parameter lookup is already exact; every candidate still passes HookGuard so no
                 // folded stub address can ever be detoured (the RVA is logged for the audit trail).
@@ -271,7 +278,7 @@ public partial class Plugin : BasePlugin
             {
                 var t = GameApi.T(name);
                 if (t == null) { PluginLog.LogWarning($"[late] target {name} not found"); continue; }
-                var m = t.GetMethod("LateUpdate", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                var m = HookGuard.Resolve(t, "LateUpdate", "");
                 if (m == null) { PluginLog.LogWarning($"[late] {name}.LateUpdate not found"); continue; }
                 var why = HookGuard.Reject(m, name + ".LateUpdate/0", "LATE_PATCH");
                 if (why != null) { PluginLog.LogWarning($"[late] {name}.LateUpdate skipped: {why}"); continue; }
@@ -294,7 +301,8 @@ public partial class Plugin : BasePlugin
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("late"); return; }   // v0.36.1: pass-through during our direct game call
         try
         {
-            if (!GameReady()) return;
+            // Late hooks must never advance the boot stability counter.
+            if (!_gameReady || _lastDriveFrame != Time.frameCount || IsLoadingScene(FrameScene())) return;
             string hook = __originalMethod?.DeclaringType?.Name ?? "late";
             Aim.LateApply(hook);
             Extra.LateApply(hook);   // v0.9.0 §3: the FOV write rides the same late hook (after the game's camera update)
@@ -355,6 +363,9 @@ public partial class Plugin : BasePlugin
     /// (FOV / outline / recoil / pickup / TPS) run from their own ticks on disable.</summary>
     internal static void RestoreAll()
     {
+        FlightActiveSnapshot = InstantActiveSnapshot = false;
+        try { Flight.Restore("restore"); } catch { }
+        try { InteractFire.Release(); } catch { }
         try { DamageCaps.Restore(); } catch { }
         try { SmithUpgrade.Stop("restore", true); } catch { }
         try { Esp.ClearWorld(); } catch { }

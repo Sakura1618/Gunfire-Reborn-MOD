@@ -27,15 +27,13 @@ internal static class UiScale
         try
         {
             float manual = Settings.UiScale?.Value ?? 0f;
-            float auto = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 0.75f, 3.0f);
+            if (!float.IsFinite(manual)) manual = 0f;
+            int w = Screen.width, h = Screen.height;
+            if (w <= 0 || h <= 0 || (w == _lastW && h == _lastH && manual == _lastManual)) return;
+            _lastW = w; _lastH = h; _lastManual = manual;
+            float auto = Mathf.Clamp(Mathf.Min(w / 1920f, h / 1080f), 0.75f, 3.0f);
             Value = manual > 0f ? Mathf.Clamp(manual, 0.5f, 4f) : auto;
-
-            if (Screen.width != _lastW || Screen.height != _lastH || !Mathf.Approximately(manual, _lastManual))
-            {
-                _lastW = Screen.width; _lastH = Screen.height; _lastManual = manual;
-                Plugin.Heartbeat("UI_SCALE",
-                    $"resolved={Value:F2} screen={Screen.width}x{Screen.height} mode={(manual > 0f ? "manual" : "auto")}");
-            }
+            Plugin.Heartbeat("UI_SCALE", $"resolved={Value:F2} screen={w}x{h} mode={(manual > 0f ? "manual" : "auto")}");
         }
         catch { }
     }

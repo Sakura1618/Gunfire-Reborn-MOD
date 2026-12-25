@@ -43,7 +43,8 @@ internal static class DemonDrop
     {
         public global::OCDrop.OCDropDemon Inst;   // the proxy we wrote through
         public int Id;                            // its ObjectID when we met it (a pooled reuse is never written)
-        public float Orig;                        // the game's own checkDis, captured before our first write
+        public float Orig;
+        public float WrittenRadius;   // most recent value set by the mod
         public bool Wrote;                        // checkDis holds our value
         public bool Fired;                        // the game sent its pickup because of our radius; outcome pending
         public float FiredAt;
@@ -98,7 +99,7 @@ internal static class DemonDrop
     private static void CanOPPre(object __instance, ref bool __state)
     {
         __state = false;
-        if (!_on) return;
+        if (!_on || !Plugin.InLevel || _epoch != Plugin.LevelEpoch || !Settings.Enabled.Value) return;
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("demondrop"); return; }   // v0.36.1 rule
         try
         {
@@ -106,8 +107,9 @@ internal static class DemonDrop
             int id = d.ObjectID;
             if (id == 0) return;
             _checks++;
-            if (!_drops.TryGetValue(id, out var e))
+            if (!_drops.TryGetValue(id, out var e) || GameApi.Ptr(e.Inst) != GameApi.Ptr(d))
             {
+                if (e != null) _drops.Remove(id);
                 if (_drops.Count >= Cap)
                 {
                     if (!_capLogged) { _capLogged = true; Plugin.Heartbeat("DEMON_DROP", "cap=" + Cap + " reached: further drops keep the game's radius"); }
@@ -117,9 +119,13 @@ internal static class DemonDrop
                 _drops[id] = e;
             }
             if (e.NoWiden || e.Fired) return;
+            float original = d.checkDis;
+            if (!float.IsFinite(original)) return;
+            if (!e.Wrote || original != e.WrittenRadius) e.Orig = original;
             float want = _want;
-            if (want <= e.Orig) return;   // never shrink the game's own radius
-            if (Math.Abs(d.checkDis - want) > 0.01f) { d.checkDis = want; _writes++; }
+            if (want <= e.Orig) { if (e.Wrote) Restore(e); return; }
+            if (original != want) { d.checkDis = want; _writes++; }
+            e.WrittenRadius = want;
             e.Wrote = true;
             __state = true;
         }
@@ -137,13 +143,10 @@ internal static class DemonDrop
         {
             if (__instance is not global::OCDrop.OCDropDemon d) return;
             int id = d.ObjectID;
-            if (!_drops.TryGetValue(id, out var e)) return;
-            if (__result)
-            {
-                return;   // still out of range (keeps our value until it fires or we revert)
-            }
-            d.checkDis = e.Orig;
-            e.Wrote = false;
+            if (!_drops.TryGetValue(id, out var e) || GameApi.Ptr(e.Inst) != GameApi.Ptr(d)) return;
+            // Only the original distance comparison needs the temporary value.
+            Restore(e);
+            if (__result) return;
             float dist = Dist(d);
             bool widened = dist < 0f || dist >= e.Orig;
             _fired++;
@@ -176,15 +179,17 @@ internal static class DemonDrop
             // a scene / level change: every drop we tracked is gone with it
             if (Plugin.LevelEpoch != _epoch)
             {
-                if (_epoch >= 0 && _drops.Count > 0) RevertAll("scene", true);
+                _drops.Clear();
+                _capLogged = false;
                 _epoch = Plugin.LevelEpoch;
             }
 
             float r = Settings.DemonDropRadius.Value;
-            _want = r <= 0f ? WholeMap : Mathf.Clamp(r, 1f, MaxRadius);
+            if (!float.IsFinite(r) || r < 0f) reason = "invalid-range";
+            _want = r == 0f ? WholeMap : Mathf.Clamp(r, 1f, MaxRadius);
 
             bool on = reason == null;
-            if (!on && _on) RevertAll(reason, false);
+            if (!on && _on) RevertAll(reason);
             _on = on;
             string state = reason ?? "on";
             if (state != _state)
@@ -275,7 +280,7 @@ internal static class DemonDrop
 
     /// <summary>Put the game's own radius back on every drop we widened that has not fired. <paramref name="all"/> also
     /// forgets the fired / re-armed ones (scene change: they are gone).</summary>
-    private static void RevertAll(string reason, bool all)
+    private static void RevertAll(string reason)
     {
         int restored = 0, n = 0;
         _tmp.Clear();
@@ -287,10 +292,10 @@ internal static class DemonDrop
                 n++;
                 if (Restore(e)) restored++;
             }
-            if (all || !e.Fired) _tmp.Add(kv.Key);
+            if (!e.Fired) _tmp.Add(kv.Key);
         }
         foreach (var id in _tmp) _drops.Remove(id);
-        if (all) _capLogged = false;
+        _capLogged = false;
         Plugin.Heartbeat("DEMON_DROP_REVERT", $"restored={restored}/{n} kept={_drops.Count} reason={reason}");
     }
 
@@ -301,7 +306,8 @@ internal static class DemonDrop
         try
         {
             var d = e.Inst;
-            if (!GameApi.Alive(d) || d.gameTrans == null || d.ObjectID != e.Id) return false;
+            if (!GameApi.Alive(d) || d.gameTrans == null || d.ObjectID != e.Id ||
+                d.checkDis != e.WrittenRadius) return false;
             d.checkDis = e.Orig;
             return true;
         }
@@ -315,9 +321,8 @@ internal static class DemonDrop
         {
             if (!GameApi.Alive(e.Inst) || e.Inst.ObjectID != e.Id) return false;
             var dict = global::NewPlayerManager.PlayerDict;
-            if (dict == null || !dict.ContainsKey(e.Id)) return false;
-            var o = dict[e.Id];
-            return o != null && GameApi.Alive(o);
+            return dict != null && dict.TryGetValue(e.Id, out var o) && GameApi.Alive(o) &&
+                GameApi.Ptr(o.DropOPCom) == GameApi.Ptr(e.Inst);
         }
         catch { return false; }
     }

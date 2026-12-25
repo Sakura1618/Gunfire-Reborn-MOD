@@ -39,6 +39,20 @@ internal static class BulletSpeed
     // RayCastCartoon.HitTargetCtrl prefix - the live ray's own CCartoonBase.m_speed 0x10C, read on a new shot) ------
     // v0.37.5: one entry per weapon item (main thread only: the HitTargetCtrl prefix and the tick).
     private static readonly System.Collections.Generic.Dictionary<int, float> _r1 = new();
+    private static int _epoch = -1, _itemFrame = -1, _currentItem;
+
+    private static void CheckEpoch()
+    {
+        if (_epoch == Plugin.LevelEpoch) return;
+        _epoch = Plugin.LevelEpoch;
+        _itemFrame = -1;
+        _currentItem = 0;
+        _r1.Clear();
+        _table.Clear();
+        _r2Key = int.MinValue;
+        _r2Next = _r2Speed = _r2Traj = _r2Vacc = 0f;
+        _r2Item = -1;
+    }
 
     /// <summary>
     /// v0.34.0 — R1 from the HitTargetCtrl prefix (BulletTracking): the speed our own ray is ACTUALLY advanced with
@@ -51,6 +65,7 @@ internal static class BulletSpeed
     {
         try
         {
+            CheckEpoch();
             if (!Known(speed)) return;
             int item = ItemOf(skill);
             if (item <= 0) return;
@@ -79,7 +94,7 @@ internal static class BulletSpeed
     }
 
     /// <summary>v0.37.5: the current weapon item R2 last resolved (0 before the first resolve / no weapon).</summary>
-    internal static int MainItem => _r2Key == int.MinValue ? 0 : _r2Key;
+    internal static int MainItem => CurrentWeaponId();
 
     // ---- v0.37.5: any weapon item (the off-hand gun of a dual wield) ------------------------------------------------
     private static readonly System.Collections.Generic.Dictionary<int, (float speed, float next)> _table = new();
@@ -94,15 +109,15 @@ internal static class BulletSpeed
         route = "-";
         try
         {
+            CheckEpoch();
             if (item <= 0) return 0f;
             if (_r1.TryGetValue(item, out float v) && Known(v)) { route = "r1"; return v; }
             float now = Time.realtimeSinceStartup;
             if (!_table.TryGetValue(item, out var e) || now >= e.next)
             {
                 float t = 0f;
-                var it = GameApi.CallStatic("ItemManager", "GetItemByID", item);   // RVA 0x11B8160
-                var prop = GameApi.GetInst(it, "SIProp");                          // ItemObject field 0x28
-                if (prop != null) t = GameApi.F(GameApi.GetInst(prop, "BulletSpeed"));
+                var prop = global::Item.ItemManager.GetItemByID(item)?.SIProp;
+                if (prop != null) t = prop.BulletSpeed;
                 if (!Known(t)) t = 0f;
                 if (_table.Count >= ItemsMax && !_table.ContainsKey(item)) _table.Clear();
                 e = (t, now + 1f);
@@ -142,6 +157,7 @@ internal static class BulletSpeed
         weaponSid = -1;
         try
         {
+            CheckEpoch();
             weaponSid = CurrentSid();
             table = R2(out itemId, out traj, out vacc);
             // v0.37.5: the current weapon's OWN R1 (per item) - another gun's rays (dual wield, a weapon switch) never
@@ -163,25 +179,23 @@ internal static class BulletSpeed
     /// <summary>`HeroEquipWeapon.CurWeaponSid` (static int, api-27663057:1418) — the weapon-change key.</summary>
     private static int CurrentSid()
     {
-        try { return GameApi.I(GameApi.GetStatic("HeroEquipWeapon", "CurWeaponSid")); } catch { return -1; }
+        try { return global::HeroEquipWeapon.CurWeaponSid; } catch { return -1; }
     }
 
     /// <summary>
-    /// `HeroEquipWeapon.HeroObj` → `.PlayerCom` (0x130, `OCPlayerBase`) → `.CurWeaponID` (property,
+    /// `HeroCtrlMgr.HeroObj` → `.PlayerCom` (0x130, `OCPlayerBase`) → `.CurWeaponID` (property,
     /// `api-27663057:2679` / RVA 0x175E680). The property is CALLED; its `PlayerProp.CurWeapon` list arithmetic is
     /// deliberately not re-implemented (the evidence note could not reduce it either).
     /// </summary>
-    private static int CurrentWeaponId()
+    internal static int CurrentWeaponId()
     {
-        try
-        {
-            var hero = GameApi.GetStatic("HeroEquipWeapon", "HeroObj");
-            if (hero == null) return 0;
-            var pc = GameApi.GetInst(hero, "PlayerCom");
-            if (pc == null) return 0;
-            return GameApi.I(GameApi.GetInst(pc, "CurWeaponID"));
-        }
-        catch { return 0; }
+        CheckEpoch();
+        int frame = Time.frameCount;
+        if (frame == _itemFrame) return _currentItem;
+        _itemFrame = frame;
+        try { _currentItem = global::HeroCtrlMgr.HeroObj?.PlayerCom?.CurWeaponID ?? 0; }
+        catch { _currentItem = 0; }
+        return _currentItem;
     }
 
     /// <summary>
@@ -196,22 +210,21 @@ internal static class BulletSpeed
         {
             float now = Time.realtimeSinceStartup;
             int wid = CurrentWeaponId();
-            if (wid != 0 && wid == _r2Key && now < _r2Next)
+            if (wid > 0 && wid == _r2Key && now < _r2Next)
             {
                 itemId = _r2Item; traj = _r2Traj; vacc = _r2Vacc;
                 return _r2Speed;
             }
 
             float v = 0f;
-            if (wid != 0)
+            if (wid > 0)
             {
-                var item = GameApi.CallStatic("ItemManager", "GetItemByID", wid);   // RVA 0x11B8160
-                var prop = GameApi.GetInst(item, "SIProp");                          // ItemObject field 0x28
+                var prop = global::Item.ItemManager.GetItemByID(wid)?.SIProp;
                 if (prop != null)
                 {
-                    v = GameApi.F(GameApi.GetInst(prop, "BulletSpeed"));
-                    traj = GameApi.F(GameApi.GetInst(prop, "Trajectory"));
-                    vacc = GameApi.F(GameApi.GetInst(prop, "BulletVerticalAcc"));
+                    v = prop.BulletSpeed;
+                    traj = prop.Trajectory;
+                    vacc = prop.BulletVerticalAcc;
                     itemId = wid;
                 }
             }

@@ -14,7 +14,7 @@ namespace GRAssist;
 public partial class Plugin
 {
     private static bool _gameReady;
-    private static bool _inLevel;
+    private static volatile bool _inLevel;
     private static string _lastSceneName;   // v0.14.0 (C): scene-change detection for the AutoFire fail-safe
     private static int _lastSceneHandle;    // v0.32.0 (review #7): a same-name reload changes the handle
     internal static int LevelEpoch;         // increments on every scene change (a synthetic hold must not survive it)
@@ -38,6 +38,12 @@ public partial class Plugin
             string now = FrameScene();
             if (!IsLoadingScene(now)) return true;
             _gameReady = false;
+            _inLevel = false;
+            _lastSceneName = null;
+            _lastSceneHandle = 0;
+            LevelEpoch++;
+            _perfPrevStamp = 0;
+            PerfReset();
             _readyScene = null;
             _readySceneFrames = 0;
             Heartbeat("GAME_READY", "lost scene=" + now + " (back to boot/login; per-frame work paused until a playable scene is stable)");
@@ -56,7 +62,10 @@ public partial class Plugin
             // that count (38 frames in 5.2 s), so the counter itself is the "load finished" signal.
             if (IsLoadingScene(scene))
             {
-                HeartbeatThrottled("READY_WAIT", "scene=" + scene + " reason=boot-or-login (per-frame work deferred)", 5.0);
+                _readyScene = null;
+                _readySceneFrames = 0;
+                if (ShouldLog("READY_WAIT", 5.0))
+                    Heartbeat("READY_WAIT", "scene=" + scene + " reason=boot-or-login (per-frame work deferred)");
                 return false;
             }
             if (!string.Equals(scene, _readyScene, StringComparison.Ordinal))
@@ -83,7 +92,7 @@ public partial class Plugin
     /// touch is half-initialised; `start` is what the engine log shows while logging in (GAME_READY scene=start,
     /// 2026-10-21). Empty covers the frame(s) before the first scene is active.</summary>
     private static bool IsLoadingScene(string scene) =>
-        string.IsNullOrEmpty(scene) || scene == "copyassets" || scene == "updater" ||
+        string.IsNullOrEmpty(scene) || scene == "?" || scene == "copyassets" || scene == "updater" ||
         scene == "start" || scene == "login";
 
     // v0.33.0 (perf): the active scene name is read ONCE per frame. GameReady() runs from the tick AND from each of
@@ -139,6 +148,7 @@ public partial class Plugin
     private static readonly System.Collections.Generic.Dictionary<string, double> _perfSum = new();
     private static readonly System.Collections.Generic.Dictionary<string, double> _perfMax = new();
     private static double _perfFrameSum, _perfFrameMax;
+    private static double _perfThisFrame;
     private static double _perfOutsideSum, _perfOutsideMax;   // v0.32.0: time spent OUTSIDE Drive (the game's frame)
     private const string IdlePhase = "idle";                   // v0.32.0: the phase name between two Drive calls
     private static int _perfFrames;
@@ -167,7 +177,12 @@ public partial class Plugin
                 _perfMax.TryGetValue(_perfPrevPhase, out double m);
                 if (ms > m) _perfMax[_perfPrevPhase] = ms;
                 _perfFrameSum += ms;
-                if (ms > _perfFrameMax) _perfFrameMax = ms;
+                _perfThisFrame += ms;
+                if (name == IdlePhase)
+                {
+                    _perfFrameMax = Math.Max(_perfFrameMax, _perfThisFrame);
+                    _perfThisFrame = 0;
+                }
             }
             _perfPrevStamp = now;
             _perfPrevPhase = name;
@@ -212,7 +227,7 @@ public partial class Plugin
     private static void PerfReset()
     {
         _perfSum.Clear(); _perfMax.Clear();
-        _perfFrameSum = 0; _perfFrameMax = 0;
+        _perfFrameSum = _perfFrameMax = _perfThisFrame = 0;
         _perfOutsideSum = 0; _perfOutsideMax = 0;
         _perfFrames = 0;
     }
@@ -254,13 +269,18 @@ public partial class Plugin
             // so a trigger-only setup makes the aim engine select a target this very tick; the trigger then decides
             // on the solution the aim just published (same frame, same identity).
             Phase("auto"); AutoCombat.Tick();     // v0.35.0: 自动战斗 toggle key + AUTO_COMBAT (the override itself is Eff)
+            Phase("instant"); InstantHit.Tick();
             Phase("aim"); AutoFire.PollArm(); Aim.Tick(AutoFire.Armed);
             Phase("autofire"); AutoFire.Tick();
             Phase("skill"); AutoSkill.Tick();       // v0.42.0: 自动技能 (E 獒乌·精英双持 / G 陆吾护盾, own guards + combat test)
+            Phase("flight"); Flight.Tick();
+            FlightActiveSnapshot = Flight.Active;
+            InstantActiveSnapshot = InstantHit.Active;
             Phase("bhop"); Bhop.Tick();           // v0.24.0: 连跳 - synthetic Space (own guards + watchdog)
             Phase("move"); MoveSpeed.Tick();      // v0.37.0: 移速调节 gate (the postfix only reads the cached gate)
             Phase("interact"); InteractFire.Tick();   // v0.37.7: 开火时可互动 gate (+ the per-frame clear when the prefix is not bound)
             Phase("smith"); SmithUpgrade.Tick();
+            Phase("scrollhint"); ScrollAdvisor.Tick(); // refresh protection rules before the recycle scan
             Phase("recycle"); Recycle.Tick();     // v0.25.0: 一键回收 (gated on Misc/RecycleEnabled)
             Phase("extra"); Extra.Tick();        // v0.9.0 §1/§5: the outline sweep + the recoil fallback
             Phase("bosscg"); BossCgSkip.Tick();   // v0.23.1: 跳过BOSS过场 (10 Hz / per frame during a CG, gated on Misc/AutoSkipBossCG)
@@ -271,7 +291,6 @@ public partial class Plugin
             Phase("runstats"); RunStats.Tick();   // v0.44.0: 总伤害 (1 Hz C2GSTeamDamage) + 回收增益 layers, 4 Hz reads
             Phase("dmgprobe"); DamageProbe.Tick(); // v0.46.0: 伤害分析 gate, weapon names, 1 Hz panel read, 2 Hz snapshot
             Phase("buildprobe"); BuildProbe.Tick(); // v0.47.0: 构筑数据, one read every 3 s while 伤害分析 is on
-            Phase("scrollhint"); ScrollAdvisor.Tick(); // v0.48.0: 秘卷候选 / 地上秘卷 / 灵气连接 hints (4 Hz / 2 Hz / 1 Hz)
             // The notice skip (NoticeSkip) is hook-driven and has no per-frame work.
             // v0.32.0 (review #4): the END marker is Phase(IdlePhase) in the finally below: PERF reports the time
             // between two Drive calls as outside=, and an ALIVE hang with phase=idle means the stall happened OUTSIDE
@@ -279,13 +298,27 @@ public partial class Plugin
         }
         catch (Exception e)
         {
+            // A failed upstream phase must not leave a held input or a pending purchase.
+            try { Flight.Restore("error"); } catch { }
+            FlightActiveSnapshot = InstantActiveSnapshot = false;
+            try { InteractFire.Release(); } catch { }
+            try { AutoSkill.ForceRelease("error"); } catch { }
+            try { Esp.ClearWorld(); } catch { }
+            try { Aim.Restore(); } catch { }
+            try { AutoFire.ForceRelease("error"); } catch { }
+            try { Bhop.ForceRelease("error"); } catch { }
+            try { SmithUpgrade.Stop("error", true); } catch { }
+            try { Recycle.ForceRelease("error"); } catch { }
             HeartbeatThrottled("DRIVE_ERR", e.GetType().Name + ": " + e.Message, 5.0);
         }
         finally
         {
-            if (_gameReady) Phase(IdlePhase);
-            try { CostProbe(__cost0); } catch { }
-            try { PerfFlush(); } catch { }
+            if (_gameReady)
+            {
+                Phase(IdlePhase);
+                try { CostProbe(__cost0); } catch { }
+                try { PerfFlush(); } catch { }
+            }
         }
     }
 

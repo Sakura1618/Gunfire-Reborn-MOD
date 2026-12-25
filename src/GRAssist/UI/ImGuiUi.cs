@@ -117,7 +117,8 @@ internal static class ImGuiUi
     private const string UiCharsV480 = "炸脉少携翻补刺至挨鞭尸利燃烧碎攻疫初九焰电腐建议凑将丢依但克败筑系怎遇";
     private const string UiCharsV500 = "除己房结算";
     private const string UiCharsV510 = "买供尽购烛龙晶柱受击点核心优先";
-    public static readonly string UiChars = "中文" + UiCharsV510 + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
+    private const string UiCharsV520 = "零限制半径表示全图地面处理距离单独暂未读到灵气信息飞行模式平移下降升控制键允许穿墙空旷位置子弹瞬击支持立即命中可见弱点连跳调整准星前后左右移动结束第三人称拉枪独立于普通射击仅限单人默认关闭";
+    public static readonly string UiChars = "中文" + UiCharsV520 + UiCharsV510 + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
         "。一三上下不与两严个中为主久么义之也了人仅他以件任优会传位住体何保修候值偏停像先光入全关其具内再写冲准几出击函分" +
         "切判别到制前力加动助匠区半单即原去参反发取变叠只可合名后向否启命响商器回因围固圈在坐垂基增备复多大失头始子字它完" +
         "定宝实宽小就屏属工差已带帧常幕平并库底度延开式弱弹强当录影径微心必志态性总恢意戏或才打扩扳护拉择持按挡换据掉排探" +
@@ -409,7 +410,8 @@ internal static class ImGuiUi
     {
         Note(label);
         if (tip != null) Note(tip);
-        var ed = EditFor(Key(e));
+        var key = Key(e);
+        var ed = EditFor(key);
         bool v;
         if (ed.Dirty)
         {
@@ -424,7 +426,7 @@ internal static class ImGuiUi
             ed.B = v; ed.Set = true;
         }
         // v0.7.5: the id comes from the config key - the old shared "##chk" id collided between rows/sections.
-        bool clicked = ImGui.Checkbox(label + "###" + Key(e), ref v);
+        bool clicked = ImGui.Checkbox(label + "###" + key, ref v);
         if (tip != null) Tip(tip);   // v0.17.0: optional hover text (the FOV-range circle row)
         if (clicked)
         {
@@ -613,6 +615,19 @@ internal static class ImGuiUi
         return token;
     }
 
+    private static readonly string[] LockModes = { "Soft", "Hard" };
+    private static readonly string[] LockModesZh = { "软锁", "强锁" };
+    private static readonly string[] KeyModes = { "Hold", "Toggle" };
+    private static readonly string[] KeyModesZh = { "按住", "切换" };
+    private static readonly string[] Hitboxes = { "Auto", "Weak", "Body" };
+    private static readonly string[] HitboxesZh = { "自动", "弱点", "身体" };
+    private static readonly string[] ViewModes = { "FREE", "FIXED", "LION_FREE", "WIN_GOD" };
+    private static readonly string[] ViewModesZh = { "自由视角", "固定视角", "狮子自由", "无敌视角" };
+    private static readonly string[] JumpModes = { "Always", "Hold", "Toggle" };
+    private static readonly string[] JumpModesZh = { "始终", "按住", "切换" };
+    private static readonly string[] Priorities = { "Crosshair", "Distance" };
+    private static readonly string[] PrioritiesZh = { "靠近准星", "距离最近" };
+
     private static readonly string[] BindOptions =
     {
         "LeftAlt", "RightAlt", "RightMouse", "Mouse0", "Mouse1", "Mouse2", "Mouse3", "Mouse4", "Mouse5", "Mouse6", "Always",
@@ -627,7 +642,7 @@ internal static class ImGuiUi
     };
 
     private static bool KeyboardOnly(string captureKey) =>
-        captureKey == "menu" || captureKey == "menufb" || captureKey == "recycle" || captureKey == "auto";
+        captureKey == "menu" || captureKey == "menufb" || captureKey == "recycle" || captureKey == "auto" || captureKey == "flight";
 
     private static void BindRow(string label, ConfigEntry<string> e, string captureKey, string tip = null)
     {
@@ -831,19 +846,22 @@ internal static class ImGuiUi
         BindRow(T("切换键", "Toggle key"), Settings.AutoCombatKey, "auto",
             T("游戏中按这个键开关自动战斗（只能是键盘键）。", "Press this keyboard key in game to toggle auto combat."));
 
+        Check(T("子弹瞬击", "Instant hit"), Settings.InstantHit,
+            T("单人模式下，支持的子弹会立即命中可见弱点。生效时优先选取弱点，保留原来的击打部位设置。没有可用弱点时按原有弹道处理。独立于自动战斗，默认关闭。",
+              "In solo play, supported shots hit an exposed weak spot immediately. This prioritizes weak spots without changing the saved aim point. Other shots follow their usual path. Independent of Auto combat and off by default."));
         Section(T("拉枪", "Aim assist"));
         if (Grid("cb_p", 3))
         {
             ImGui.TableNextColumn(); Check(T("拉枪开关", "Camera pull"), Settings.AimEnable,
                 T("按住绑定键时把准星拉向目标。自动战斗不拉镜头，镜头始终由你控制。", "Hold the bound key to move the crosshair toward the target. Auto combat leaves the camera under your control."));
-            ImGui.TableNextColumn(); ComboRow(T("锁定模式", "Lock mode"), Settings.AimLockMode, new[] { "Soft", "Hard" }, "aim_lock", new[] { "软锁", "强锁" });
+            ImGui.TableNextColumn(); ComboRow(T("锁定模式", "Lock mode"), Settings.AimLockMode, LockModes, "aim_lock", LockModesZh);
             ImGui.TableNextColumn(); SlideI(T("强度", "Strength"), Settings.AimStrength, 0, 100, "aim_strength", "%d %%");
             ImGui.EndTable();
         }
         BindRow(T("绑定", "Aim key"), Settings.AimBind, "aim");
         if (Grid("cb_p2", 1))
         {
-            ImGui.TableNextColumn(); ComboRow(T("触发方式", "Key mode"), Settings.AimTriggerMode, new[] { "Hold", "Toggle" }, "aim_trigger", new[] { "按住", "切换" });
+            ImGui.TableNextColumn(); ComboRow(T("触发方式", "Key mode"), Settings.AimTriggerMode, KeyModes, "aim_trigger", KeyModesZh);
             ImGui.EndTable();
         }
 
@@ -861,13 +879,33 @@ internal static class ImGuiUi
         Section(T("目标", "Target selection"));
         if (Grid("cb_t", 2))
         {
-            ImGui.TableNextColumn(); ComboRow(T("击打部位", "Aim point"), Settings.AimHitbox, new[] { "Auto", "Weak", "Body" }, "aim_hitbox", new[] { "自动", "弱点", "身体" },
+            ImGui.TableNextColumn(); ComboRow(T("击打部位", "Aim point"), Settings.AimHitbox, Hitboxes, "aim_hitbox", HitboxesZh,
                 T("自动 = 子弹打得到弱点就打弱点（按游戏自己的弱点判定），被挡住时打身体；盾牌后的部位不打。" +
                   "弱点 = 总是打弱点；没有弱点的怪（例如很小的一刀怪）打身体中心。身体 = 打身体中心。",
                   "Auto aims at an exposed weak spot, then the body. It avoids shielded areas. " +
                   "Weak prioritizes weak spots and uses the center of the body for enemies without one. Body always aims at the center."));
             ImGui.TableNextColumn(); SlideF(T("最大距离", "Max range"), Settings.AimMaxRange, 5f, 300f, "aim_range", T("%.0f 米", "%.0f m"),
                 T("超过这个距离的敌人不会被选为目标。", "Ignore enemies beyond this distance."));
+            ImGui.EndTable();
+        }
+        if (Plugin.InstantActiveSnapshot)
+        {
+            string note = T("子弹瞬击生效中，优先选择可见弱点。", "Instant hit is prioritizing exposed weak spots.");
+            Note(note);
+            ImGui.TextWrapped(note);
+        }
+        if (Fold("选敌与标记", "Targeting and markers") && Grid("target_tune", 2))
+        {
+            ImGui.TableNextColumn(); ComboRow(T("优先目标", "Priority"), Settings.AimPriority,
+                Priorities, "aim_priority", PrioritiesZh);
+            ImGui.TableNextColumn(); SlideF(T("换目标门槛", "Switch margin"), Settings.AimSwitchMargin, 0f, 100f,
+                "aim_margin", "%.0f %%",
+                T("新目标比当前目标好多少才切换。越大越不容易转火。", "A higher margin makes it harder for a new target to replace the current one."));
+            ImGui.TableNextColumn(); SlideF(T("软锁角度", "Soft cone"), Settings.AimConeDegrees, 0f, 45f, "aim_soft_cone", "%.1f°");
+            ImGui.TableNextColumn(); SlideF(T("强锁角度", "Hard cone"), Settings.AimHardConeDegrees, 0f, 45f, "aim_hard_cone", "%.1f°");
+            ImGui.TableNextColumn(); Check(T("显示瞄准范围", "Show aim cone"), Settings.AimDrawFovRange,
+                T("手动瞬击和拉枪使用当前锁定模式的角度。全向选敌不受该角度限制。", "Manual instant hit and camera pull use the active cone. Full-circle selection ignores this limit."));
+            ImGui.TableNextColumn(); Check(T("显示瞄点", "Show aim point"), Settings.AimDrawAimPoint);
             ImGui.EndTable();
         }
         LogRects("master");   // keeps the harness's widget-rect calibration alive (MENU_RECTS)
@@ -881,7 +919,7 @@ internal static class ImGuiUi
         {
             ImGui.TableNextColumn(); Check(T("扳机开关", "Auto fire"), Settings.AutoFireEnable,
                 T("按住（或切换开启）绑定键时，子弹能打到目标就自动开火；自己选目标，不必按瞄准键。", "While active, the trigger selects a target and fires when a shot can land. The aim key is optional."));
-            ImGui.TableNextColumn(); ComboRow(T("触发方式", "Key mode"), Settings.AutoFireTriggerMode, new[] { "Hold", "Toggle" }, "af_trigger", new[] { "按住", "切换" });
+            ImGui.TableNextColumn(); ComboRow(T("触发方式", "Key mode"), Settings.AutoFireTriggerMode, KeyModes, "af_trigger", KeyModesZh);
             ImGui.TableNextColumn(); Check(T("双持两枪齐射", "Fire both guns"), Settings.AutoFireDualWield,
                 T("獒乌「精英双持」时，开火键和武器技能键各开一把枪。打开后扳机开火时同时按住右键，两把枪一起打；游戏里的「双持开火模式」选默认或反转都一样。双持结束立即松开右键；你自己按着右键时不再代按。",
                   "During Ao Bai's Dual-Wield, auto fire holds the right mouse button to shoot both guns in either firing mode. It releases the button when Dual-Wield ends and respects manual input."));
@@ -991,18 +1029,33 @@ internal static class ImGuiUi
             ImGui.EndTable();
         }
 
+        if (Fold("绘制范围与数量", "Drawing limits") && Grid("esp_limits", 2))
+        {
+            ImGui.TableNextColumn(); SlideF(T("透视距离", "Overlay range"), Settings.EspMaxDistance, 1f, 300f, "esp_range", T("%.0f 米", "%.0f m"));
+            ImGui.TableNextColumn(); SlideI(T("标记上限", "Marker limit"), Settings.EspMaxDraw, 1, EspFeature.MaxItems, "esp_limit");
+            ImGui.TableNextColumn(); SlideF(T("描边距离", "Outline range"), Settings.OutlineRange, 1f, 300f, "outline_range", T("%.0f 米", "%.0f m"));
+            ImGui.TableNextColumn(); SlideF(T("描边宽度", "Outline width"), Settings.OutlineWidth, Extra.OutlineWidthMin, Extra.OutlineWidthMax, "outline_width", "%.3f");
+            ImGui.TableNextColumn(); SlideF(T("骨骼距离", "Skeleton range"), Settings.SkeletonRange, 5f, 300f, "bone_range", T("%.0f 米", "%.0f m"));
+            ImGui.TableNextColumn(); SlideI(T("骨骼人数", "Skeleton limit"), Settings.SkeletonMaxEnemies, 1, 16, "bone_limit");
+            ImGui.TableNextColumn(); Check(T("只画主要骨骼", "Major bones only"), Settings.SkeletonMajorOnly);
+            ImGui.EndTable();
+        }
+
         Section(T("视角", "View"));
         if (Grid("esp_v", 3))
         {
             ImGui.TableNextColumn(); Check(T("第三人称开关", "Third person"), Settings.TpsEnable);
             ImGui.TableNextColumn(); ComboRow(T("第三人称模式", "Camera"), Settings.TpsMode,
-                new[] { "FREE", "FIXED", "LION_FREE", "WIN_GOD" }, "tps_mode",
-                new[] { "自由视角", "固定视角", "狮子自由", "无敌视角" });
+                ViewModes, "tps_mode",
+                ViewModesZh);
             ImGui.TableNextColumn(); Check(T("视野开关", "Custom FOV"), Settings.FovEnable);
             ImGui.EndTable();
         }
-        if (Grid("esp_v2", 1))
+        if (Grid("esp_v2", 2))
         {
+            ImGui.TableNextColumn(); Check(T("第三人称拉枪", "Third-person pull"), Settings.TpsAimInTps,
+                T("第三人称下允许用拉枪绑定键调整准星。静默自瞄和自动战斗独立生效。默认关闭。",
+                  "Allow the aim key to pull the camera in third person. Silent aim and Auto combat work independently. Off by default."));
             ImGui.TableNextColumn(); SlideF(T("视野角度", "FOV"), Settings.FovValue, 60f, 140f, "fov_value", T("%.0f 度", "%.0f deg"),
                 T("开镜时游戏自身的缩放优先。", "The game's zoom takes priority while aiming down sights."));
             ImGui.EndTable();
@@ -1074,13 +1127,33 @@ internal static class ImGuiUi
     /// 界面 page). The old 调试 page is gone with its live status block; 恢复原始数值 stays.</summary>
     private static void PageMisc()
     {
+        Section(T("飞行", "Flight"));
+        if (Grid("misc_flight", 2))
+        {
+            ImGui.TableNextColumn(); Check(T("飞行模式", "Flight mode"), Settings.FlightEnabled,
+                T("仅限单人。前后左右移动键控制水平移动，跳跃键上升，控制键下降。飞行时暂停连跳和移速调节。默认关闭。",
+                  "Solo only. Move horizontally with WASD, climb with Jump and descend with Ctrl. Flight suspends bunny hop and speed adjustments. Off by default."));
+            ImGui.TableNextColumn(); Check(T("允许穿墙", "No clip"), Settings.FlightNoClip,
+                T("仅在飞行时生效。请先回到空旷位置再关闭穿墙或结束飞行。默认关闭。",
+                  "Only applies in flight. Move into open space before disabling this option or ending flight. Off by default."));
+            ImGui.EndTable();
+        }
+        if (Grid("misc_flight_speed", 1))
+        {
+            ImGui.TableNextColumn(); SlideF(T("飞行速度", "Flight speed"), Settings.FlightSpeed, 1f, 80f,
+                "flight_speed", T("%.1f 米/秒", "%.1f m/s"));
+            ImGui.EndTable();
+        }
+        BindRow(T("飞行开关按键", "Flight key"), Settings.FlightKey, "flight",
+            T("按此键切换飞行，仅支持键盘。", "Press to toggle flight. Keyboard only."));
+
         Section(T("连跳", "Bunny hop"));
         if (Grid("misc_b", 2))
         {
             ImGui.TableNextColumn(); Check(T("连跳开关", "Jump on landing"), Settings.BhopEnabled,
                 T("落地即自动跳；失焦、暂停、换关、死亡或菜单打开时立即松开。", "Jump as soon as you land. Stops on focus loss, pause, level change, death or opening the menu."));
             ImGui.TableNextColumn(); ComboRow(T("连跳模式", "Key mode"), Settings.BhopMode,
-                new[] { "Always", "Hold", "Toggle" }, "rage_bhopmode", new[] { "始终", "按住", "切换" });
+                JumpModes, "rage_bhopmode", JumpModesZh);
             ImGui.EndTable();
         }
         BindRow(T("连跳绑定", "Jump key"), Settings.BhopBind, "bhop",
@@ -1142,6 +1215,14 @@ internal static class ImGuiUi
                   "Both features use this interval. With auto-discard enabled, its filters, delay and keep list govern timed scroll recycling."));
             ImGui.EndTable();
         }
+        if (Grid("misc_recycle_radius", 1))
+        {
+            ImGui.TableNextColumn(); SlideF(T("回收半径", "Recycle radius"), Settings.RecycleRadius, 0f, 300f,
+                "recycle_radius", T("%.0f 米", "%.0f m"),
+                T("零表示全图。限制一键回收、定时回收和自动丢弃秘卷处理地面武器与秘卷的距离。通关金爵和宝箱单独处理。",
+                  "Zero covers the map. Applies to weapons and scrolls, including auto-discard. Goblets and level-clear chests are handled separately."));
+            ImGui.EndTable();
+        }
         // v0.40.0 — 一键回收秘卷 (RecycleFeature.cs, docs/evidence/scroll-recycle-evidence.md)
         if (Grid("misc_rs", 2))
         {
@@ -1183,7 +1264,7 @@ internal static class ImGuiUi
                 T("秘卷落地、可以交互之后等这么久再回收，给你时间看清。", "Time to wait before recycling a dropped scroll."));
             ImGui.EndTable();
         }
-        if (Settings.ScrollHints.Value) GroundScrollFold();
+        if (Settings.ScrollHints.Value || Settings.AutoDiscardScrolls.Value) GroundScrollFold();
         if (Grid("misc_pk", 1))
         {
             ImGui.TableNextColumn(); SlideF(T("吸取距离", "Pickup range"), Settings.PickupRange, 0f, 50f, "pick_range", T("%.0f 米", "%.0f m"),
@@ -1365,13 +1446,13 @@ internal static class ImGuiUi
         for (int i = 0; i < rows.Length; i++)
         {
             var r = rows[i];
-            if (ImGui.SmallButton(bDrop + "##sc_d" + i)) PostAction("scroll:drop:" + r.Sid);
+            if (ImGui.SmallButton(bDrop + "##sc_d" + r.ObjectId)) PostAction("scroll:drop:" + r.Sid);
             ImGui.SameLine();
-            if (ImGui.SmallButton(bKeep + "##sc_k" + i)) PostAction("scroll:keep:" + r.Sid);
-            if (ScrollAdvisor.InDropList(r.Sid) || ScrollAdvisor.InKeepList(r.Sid))
+            if (ImGui.SmallButton(bKeep + "##sc_k" + r.ObjectId)) PostAction("scroll:keep:" + r.Sid);
+            if (r.HasRule)
             {
                 ImGui.SameLine();
-                if (ImGui.SmallButton(bClear + "##sc_c" + i)) PostAction("scroll:clear:" + r.Sid);
+                if (ImGui.SmallButton(bClear + "##sc_c" + r.ObjectId)) PostAction("scroll:clear:" + r.Sid);
             }
             ImGui.SameLine();
             FontGlyphs.Want(r.Text);
@@ -1424,6 +1505,9 @@ internal static class ImGuiUi
 
     // ------------------------------------------------------------------ status HUD (v0.18.0)
 
+    private static string _hudTarget;
+    private static int _hudMetres;
+    private static bool _hudFiring, _hudEnglish;
     private struct HudLine { public string Text; public uint Col; }
 
     private static readonly List<HudLine> _hudLines = new(8);
@@ -1465,13 +1549,27 @@ internal static class ImGuiUi
             Text = auto ? T("自动战斗", "Auto combat") : pulling ? T("拉枪中", "Pulling") : T("手动", "Manual"),
             Col = auto || pulling ? hot : normal,
         });
-        if (Plugin.AimTargetSnapshot >= 0)
+        if (Plugin.FlightActiveSnapshot)
             hud.Add(new HudLine
             {
-                Text = T("目标 ", "Target ") + Plugin.AimDistSnapshot.ToString("F0") + "m" +
-                       (Plugin.AutoFireFiringSnapshot ? T(" · 开火", " · firing") : ""),
-                Col = normal,
+                Text = Settings.FlightNoClip.Value ? T("飞行 · 穿墙", "Flight · No clip") : T("飞行", "Flight"),
+                Col = Settings.FlightNoClip.Value ? 0xFF38C5FF : hot,
             });
+        if (Plugin.InstantActiveSnapshot)
+            hud.Add(new HudLine { Text = T("子弹瞬击", "Instant hit"), Col = hot });
+        if (Plugin.AimTargetSnapshot >= 0)
+        {
+            int metres = (int)MathF.Round(Plugin.AimDistSnapshot);
+            bool firing = Plugin.AutoFireFiringSnapshot;
+            if (_hudTarget == null || _hudEnglish != English || _hudFiring != firing || _hudMetres != metres)
+            {
+                _hudEnglish = English;
+                _hudFiring = firing;
+                _hudMetres = metres;
+                _hudTarget = T("目标 ", "Target ") + metres + "m" + (firing ? T(" · 开火", " · firing") : "");
+            }
+            hud.Add(new HudLine { Text = _hudTarget, Col = normal });
+        }
         // v0.38.0: 秒伤统计 - the text is formatted on the GRAssist-Dps thread; here it is one reference read.
         if (Settings.StatusHudDps.Value)
             hud.Add(new HudLine

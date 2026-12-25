@@ -77,10 +77,13 @@ internal static class MoveSpeed
             else if (!Settings.Enabled.Value) reason = "master-off";
             else if (!Settings.MoveEnabled.Value) reason = "off";
             else if (!Plugin.InLevel) reason = "not-in-level";
+            else if (Flight.Active) reason = "flight";
             else if (Extra.HeroDead) reason = "dead";
 
-            float mult = Mathf.Clamp(Settings.MoveMultiplier.Value, MinMult, MaxMult);
-            float cap = Mathf.Clamp(Settings.MoveMaxSpeed.Value, 0f, MaxCap);
+            float mult = Settings.MoveMultiplier.Value, cap = Settings.MoveMaxSpeed.Value;
+            if (!float.IsFinite(mult) || !float.IsFinite(cap)) reason = "invalid-config";
+            mult = Mathf.Clamp(mult, MinMult, MaxMult);
+            cap = Mathf.Clamp(cap, 0f, MaxCap);
             if (reason == null && Mathf.Abs(mult - 1f) < 0.005f && cap <= 0f) reason = "neutral";
 
             if (reason == null) RefreshMotor();
@@ -152,14 +155,14 @@ internal static class MoveSpeed
     /// </summary>
     private static void DesiredPost(object __instance, ref Vector3 __result)
     {
-        if (!_on) return;
+        if (!_on || Flight.Active || _motorEpoch != Plugin.LevelEpoch || !Plugin.InLevel || !Settings.Enabled.Value) return;
         if (HookGuard.InGameCall) { HookGuard.NoteHookInCall("movespeed"); return; }   // v0.36.1 rule: pass-through during our direct game call
         try
         {
             if (__instance is not Il2CppObjectBase ob || ob.Pointer != _motor) return;
             Vector3 v = __result;
             float m = v.magnitude;
-            if (m < 0.001f) return;
+            if (!float.IsFinite(m) || m < 0.001f) return;
             if (__instance is global::HeroMoveState.HeroMoveMotor hm && hm.ForceMove) { _forced++; return; }
             float o = m * _mult;
             if (_cap > 0f && o > _cap) { o = _cap; _capped++; }
