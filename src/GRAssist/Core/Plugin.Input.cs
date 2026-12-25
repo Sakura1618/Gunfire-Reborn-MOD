@@ -62,12 +62,7 @@ public partial class Plugin
             _menuCloseRequested = false;
 
             ImGuiUi.ApplyPending();
-            if (ImGuiBackend.Active)
-            {
-                Esp.CollectImGui();
-                Esp.CollectSkeleton();    // v0.10.0: bones ride the ESP publish path
-                Esp.CollectAimCircle();   // v0.17.0: the FOV-range circle radius (native draw list only)
-            }
+            if (ImGuiBackend.Active) WorldTick();
 
             // v0.7.0 cursor policy — exactly one cursor at all times.
             // Default (GUI/HideGameCursor=false): we never draw ImGui's cursor, so the game's real cursor is the

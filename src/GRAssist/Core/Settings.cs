@@ -148,6 +148,10 @@ internal static class Settings
     // v0.23.1 — 杂项: auto-skip BOSS cutscenes. v0.36.2: gated on the game's own skip panel, action = the panel's own
     // OnConfirmSkipCG (docs/evidence/boss-cg-skip-fix-evidence.md).
     public static ConfigEntry<bool> MiscAutoSkipBossCG;
+    public static ConfigEntry<bool> SmithUpgradeAll;
+    public static ConfigEntry<bool> RecycleTimer;
+    public static ConfigEntry<bool> RecycleTimerWeapons;
+    public static ConfigEntry<float> RecycleInterval;
     public static ConfigEntry<bool> RecycleEnabled;      // v0.25.0: 一键回收
     public static ConfigEntry<string> RecycleKey;        // v0.25.0: 回收键（默认 F8）
     public static ConfigEntry<float> RecycleRadius;      // v0.25.0: 回收半径（0 = 全图）
@@ -472,6 +476,14 @@ internal static class Settings
             "v0.25.0: 掉落物显示真实名称 - a drop label shows the item's own name (weapon name, affix name, ...) " +
             "instead of the generic 掉落物. ON by default; turn it OFF to get the old generic text back. Names " +
             "are resolved through the item config and cached per id (ESP_NAME_MISS id=.. when a name is missing).");
+        SmithUpgradeAll = cfg.Bind("Misc", "SmithUpgradeAll", false,
+            "Shift + click Upgrade at the craftsman to repeat the original action on that weapon until the game disallows it. Click to cancel. Solo only, default off. Logged SMITH.");
+        RecycleTimer = cfg.Bind("Misc", "RecycleTimer", false,
+            "In solo play, periodically recycle eligible drops using the selected categories and open unlocked goblet chests with RecycleGoldenCups. Independent of the manual key. Default off. Logged RECYCLE.");
+        RecycleTimerWeapons = cfg.Bind("Misc", "RecycleTimerWeapons", true,
+            "Include dropped weapons when RecycleTimer is enabled. Turn off to keep weapons for inspection. Default on.");
+        RecycleInterval = cfg.Bind("Misc", "RecycleInterval", 3f,
+            "Seconds between automatic recycling scans, including automatic scroll discard. Range 1 to 60, default 3. Discard delay and protection rules still apply.");
         RecycleEnabled = cfg.Bind("Misc", "RecycleEnabled", false,
             "v0.25.0: 一键回收 - press Misc/RecycleKey to recycle every recyclable dropped weapon on the current " +
             "map (the same thing the game's Z 长按 回收 does). Default OFF; nothing is read or pressed while it " +
@@ -479,7 +491,7 @@ internal static class Settings
         RecycleKey = cfg.Bind("Misc", "RecycleKey", "F8",
             "v0.25.0: 一键回收的按键 (any UnityEngine.KeyCode name, captured from the panel). Default F8.");
         RecycleRadius = cfg.Bind("Misc", "RecycleRadius", 0f,
-            "v0.25.0: 一键回收只处理这个距离内的掉落物 (metres). 0 = the whole map.");
+            "Manual and timed recycling range in metres for dropped items. Zero covers the map. Chest interactions are separate.");
         RecycleScrolls = cfg.Bind("Misc", "RecycleScrolls", false,
             "v0.40.0: 回收秘卷 - the recycle key also recycles scroll drops (RELIC / RELIC_CURSE) through the same " +
             "C2GSRecycleDrop message the game's own Z-hold on a scroll sends (RelicManager.RecycleDropRelic). A scroll is " +
@@ -493,16 +505,7 @@ internal static class Settings
             "a scroll the game would still let you pick (RelicManager.CheckRelicCanGet, e.g. CAN_REPICKUP) and any scroll " +
             "whose state cannot be read are kept too. Default ON; OFF = recycle every scroll the game offers to recycle.");
         RecycleGoldenCups = cfg.Bind("Misc", "RecycleGoldenCups", false,
-            "v0.41.0: 回收替换金爵 - the recycle key also recycles a 金爵 on the map whose panel would read 替换已有觉醒: the " +
-            "game opens that panel in replace mode (TalentManager.IsReplace, the only case with its 回收 button) only for an " +
-            "EXCHANGEGOLDENCUP NPC, so only that type is sent, through the same s2cnetwar_C2GSRecycleGoldenCup message the " +
-            "panel's 回收 button sends. A normal / new 金爵 (GOLDENCUP / LIMITGOLDENCUP / RAREGOLDENCUP - gaining an awakening " +
-            "without giving one up) is never recycled. A cup the game has hidden or finished is never sent. v0.42.1: a " +
-            "level-clear 金爵 only appears once its box is opened, so the key also opens every unlocked 金爵宝箱 (a PASSBOX / " +
-            "MAGICBOX whose game name is …金爵宝箱 - v0.43.1 adds PASSBOX, the type of the 通关金爵宝箱; unlocked = the state in which the game offers F 打开宝箱) at ANY distance with the " +
-            "message the game's F sends (s2cnpc.C2GSNPCInteract), then waits up to 4 s for the cups it produces and recycles " +
-            "the replace ones. Default OFF. Logged RECYCLE_CUP (one line per 金爵 considered, <= 60 per session; box lines " +
-            "<= 40; box-open / box-wait end lines).");
+            "Open unlocked Golden Goblet chests and recycle only replacement goblets during manual or timed recycling. Extended level-clear chest reach only applies to local solo runs. Default off. Logged RECYCLE_CUP.");
         ScrollHints = cfg.Bind("Misc", "ScrollHints", true,
             "v0.48.0: 秘卷标注 - read-only labels for total-damage farming: scroll drops on the ESP get ·推荐 / ·封顶无害 / " +
             "·不建议 (the rating table in ScrollAdvisor.cs, model doc §2.4) and the 灵气连接 a scroll would advance (·灵气「X」还差 N); " +

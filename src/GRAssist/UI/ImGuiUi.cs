@@ -14,7 +14,7 @@ namespace GRAssist;
 /// Everything in this class runs on the game's <b>render thread</b> (called from the native Present hook),
 /// so it must never touch a Unity or game API:
 /// <list type="bullet">
-/// <item><description>the ESP geometry is computed on the main thread (<see cref="EspFeature.CollectImGui"/>)
+/// <item><description>the ESP geometry is computed on the main thread (<see cref="EspFeature.CollectWorld"/>)
 /// and only <i>drawn</i> here from the foreground draw list;</description></item>
 /// <item><description>every settings write is queued with <see cref="PostSet"/> and applied on the main
 /// thread by <see cref="ApplyPending"/> (a <c>ConfigEntry</c> setter writes the config file, so doing it here
@@ -116,7 +116,8 @@ internal static class ImGuiUi
     // v0.48.0: 刷伤助手 - scroll / monster-relic ratings, the candidate box, 地上的秘卷, 自动丢弃, 测量自动分段, 刷伤状态栏
     private const string UiCharsV480 = "炸脉少携翻补刺至挨鞭尸利燃烧碎攻疫初九焰电腐建议凑将丢依但克败筑系怎遇";
     private const string UiCharsV500 = "除己房结算";
-    public static readonly string UiChars = "中文" + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
+    private const string UiCharsV510 = "买供尽购";
+    public static readonly string UiChars = "中文" + UiCharsV510 + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
         "。一三上下不与两严个中为主久么义之也了人仅他以件任优会传位住体何保修候值偏停像先光入全关其具内再写冲准几出击函分" +
         "切判别到制前力加动助匠区半单即原去参反发取变叠只可合名后向否启命响商器回因围固圈在坐垂基增备复多大失头始子字它完" +
         "定宝实宽小就屏属工差已带帧常幕平并库底度延开式弱弹强当录影径微心必志态性总恢意戏或才打扩扳护拉择持按挡换据掉排探" +
@@ -1125,19 +1126,35 @@ internal static class ImGuiUi
             ImGui.EndTable();
         }
         BindRow(T("回收按键", "Recycle key"), Settings.RecycleKey, "recycle");
+        if (Grid("misc_repeat", 2))
+        {
+            ImGui.TableNextColumn(); Check(T("工匠连续强化", "Repeat upgrades"), Settings.SmithUpgradeAll,
+                T("单人模式下，在工匠页面按住换挡键单击所选武器的强化按钮，逐次购买到铜币不足或次数用尽。点击空白处可停止。普通单击只强化一次。",
+                  "In solo play, Shift + click Upgrade to keep buying upgrades on that weapon. Click an empty area to stop. Normal clicks still buy one upgrade."));
+            ImGui.TableNextColumn(); Check(T("定时回收", "Timed recycling"), Settings.RecycleTimer,
+                T("单人关卡中定时回收已选类别。秘卷和替换金爵沿用下方开关。离开游戏窗口、暂停或打开商店时停止。无需开启一键回收。",
+                  "Periodically recycle selected categories in solo play. Scrolls and goblets use the switches below. Pauses in shops, on pause or focus loss. Independent of the manual key."));
+            ImGui.TableNextColumn(); Check(T("定时回收武器", "Include weapons"), Settings.RecycleTimerWeapons,
+                T("定时回收开启后，回收地上可回收的武器。关闭可保留武器供挑选，不影响手动回收。",
+                  "Include eligible dropped weapons in timed scans. Turn this off to inspect weapons first. Manual recycling is unchanged."));
+            ImGui.TableNextColumn(); SlideF(T("回收间隔", "Recycle interval"), Settings.RecycleInterval, 1f, 60f, "recycle_interval", T("%.1f 秒", "%.1f s"),
+                T("定时回收和自动丢弃秘卷共用这个间隔。开启自动丢弃后，定时处理秘卷优先使用丢弃条件、等待时间和保留名单。",
+                  "Both features use this interval. With auto-discard enabled, its filters, delay and keep list govern timed scroll recycling."));
+            ImGui.EndTable();
+        }
         // v0.40.0 — 一键回收秘卷 (RecycleFeature.cs, docs/evidence/scroll-recycle-evidence.md)
         if (Grid("misc_rs", 2))
         {
             ImGui.TableNextColumn(); Check(T("回收秘卷", "Recycle scrolls"), Settings.RecycleScrolls,
-                T("按模组的回收键也会回收地上的秘卷（含诅咒秘卷），相当于在游戏里对着秘卷长按回收键。只回收游戏自己允许回收的秘卷；空白秘卷、神秘秘卷不回收。",
-                  "Include eligible scrolls, even cursed ones, when you use Quick recycle. Blank and mysterious scrolls are excluded."));
+                T("手动或定时回收也会处理地上的秘卷（含诅咒秘卷），相当于在游戏里对着秘卷长按回收键。只回收游戏自己允许回收的秘卷；空白秘卷、神秘秘卷不回收。",
+                  "Include eligible scrolls, even cursed ones, in manual and timed recycling. Blank and mysterious scrolls are excluded."));
             ImGui.TableNextColumn(); Check(T("只回收已拥有的秘卷", "Duplicates only"), Settings.RecycleScrollsOwnedOnly,
                 T("按游戏面板上的提示判断：只回收显示「已拥有」的秘卷（你已有同一个，捡不起来）。没拥有的、显示「已拥有普通版」的（掉的是强化版，捡起来会把你的升级）都保留；读不到的也保留。关掉则回收所有游戏允许回收的秘卷。",
                   "Only recycle duplicates that the game prevents you from picking up. Keep new scrolls, enhanced upgrades and unreadable drops. Turn this off to recycle every eligible scroll."));
             // v0.41.0 — 回收替换金爵 (RecycleFeature.cs, docs/evidence/golden-cup-evidence.md)
             ImGui.TableNextColumn(); Check(T("回收替换金爵", "Recycle spare goblets"), Settings.RecycleGoldenCups,
-                T("按回收键时也回收地图上打开会显示「替换已有觉醒」的金爵（拿新觉醒要换掉一个已有的），和面板上点「回收」是同一个操作。新增觉醒、正常获取的金爵（不用换掉已有觉醒）一律不回收。关卡完成后的金爵要先开箱才会出现：按回收键时，地图上已解锁（走近能用互动键打开）的金爵宝箱会在任意距离被替你打开，出来的是替换金爵就接着回收。",
-                  "Quick recycle opens unlocked Golden Goblet chests across the map. It recycles a goblet only when taking it would replace an existing Ascension. Goblets that grant an extra Ascension are kept."));
+                T("手动或定时回收时，在单人关卡远程开启已解锁的通关金爵宝箱。只回收需要替换已有觉醒的金爵，能新增觉醒的金爵留给你。",
+                  "Manual and timed recycling open unlocked level-clear goblet chests at range in solo play. Only goblets that replace an existing Ascension are recycled."));
             ImGui.EndTable();
         }
         // v0.48.0 — 刷伤助手 (ScrollAdvisor.cs / RecycleFeature.cs, docs/evidence/farm-assist-evidence.md)
@@ -1557,12 +1574,32 @@ internal static class ImGuiUi
         }
     }
 
+    internal static void DrawSmithHint(ImDrawListPtr dl)
+    {
+        string text = SmithUpgrade.Caption;
+        if (string.IsNullOrEmpty(text) || ImGuiBackend.BbWidth <= 0 || ImGuiBackend.BbHeight <= 0) return;
+        FontGlyphs.Want(text);
+        var size = ImGui.CalcTextSize(text);
+        float pad = 7f * Math.Max(0.5f, UiScale.Value);
+        var pos = new Vector2((ImGuiBackend.BbWidth - size.X) * 0.5f, ImGuiBackend.BbHeight - size.Y - pad * 2.2f);
+        dl.AddRectFilled(pos - new Vector2(pad * 1.6f, pad), pos + size + new Vector2(pad * 1.6f, pad), 0xDF131418, pad);
+        dl.AddText(ImGui.GetFont(), DrawFontSize(), pos, 0xFF88DBFF, text);
+    }
+
+    internal static void DrawWorld(ImDrawListPtr dl)
+    {
+        var marks = EspFeature.CopyWorld(_render, _boneRender, out int count, out int bones);
+        DrawAimFovCircle(dl, marks);
+        DrawEsp(dl, count);
+        DrawBones(dl, bones);
+    }
+
     /// <summary>
     /// v0.17.0: the FOV-range circle - a fixed circle centred on the crosshair (the backbuffer centre) whose
     /// radius the MAIN thread converted from the configured FOV range (EspFeature.CollectAimCircle). It is a
     /// thin, subtle white ring so it never competes with the ESP; radius &lt;= 0 means "do not draw".
     /// </summary>
-    public static void DrawAimFovCircle(ImDrawListPtr dl)
+    private static void DrawAimFovCircle(ImDrawListPtr dl, EspFeature.Marks marks)
     {
         float s = UiScale.Value;
         if (s < 0.5f) s = 1f;
@@ -1571,20 +1608,20 @@ internal static class ImGuiUi
         if (th > 2f) th = 2f;
         var c = new Vector2(ImGuiBackend.BbWidth * 0.5f, ImGuiBackend.BbHeight * 0.5f);
         // ImGui colours are 0xAABBGGRR. White = the pull's FOV range; v0.34.1: cyan = 静默FOV范围, orange = 追踪FOV范围.
-        Ring(dl, c, EspFeature.AimCircleRadiusPx, 0x66FFFFFF, th);
-        Ring(dl, c, EspFeature.SilentCircleRadiusPx, 0x99FFE500, th);
-        Ring(dl, c, EspFeature.TrackCircleRadiusPx, 0x9900A0FF, th);
+        Ring(dl, c, marks.AimCircleRadiusPx, 0x66FFFFFF, th);
+        Ring(dl, c, marks.SilentCircleRadiusPx, 0x99FFE500, th);
+        Ring(dl, c, marks.TrackCircleRadiusPx, 0x9900A0FF, th);
 
         // v0.34.1 (绘制瞄点): green dot = the target's aim point now, red cross = the lead hit point, a line between.
-        if (EspFeature.AimMarkOn)
+        if (marks.AimMarkOn)
         {
-            var a = new Vector2(EspFeature.AimMarkX, EspFeature.AimMarkY);
+            var a = new Vector2(marks.AimMarkX, marks.AimMarkY);
             if (Finite(a))
             {
                 float rr = 4f * s;
-                if (EspFeature.LeadMarkOn)
+                if (marks.LeadMarkOn)
                 {
-                    var l = new Vector2(EspFeature.LeadMarkX, EspFeature.LeadMarkY);
+                    var l = new Vector2(marks.LeadMarkX, marks.LeadMarkY);
                     if (Finite(l))
                     {
                         dl.AddLine(a, l, 0xAA5050FF, th);
@@ -1613,9 +1650,8 @@ internal static class ImGuiUi
     /// v0.8.0: thin boxes (1-2 px by scale), no fills and no tint anywhere, and every label is drawn twice -
     /// first a black shadow offset by 1 px (scaled), then the category colour on top - so the text reads on
     /// both the bright and the dark scenes. The de-overlap/clamp logic is unchanged.</summary>
-    public static void DrawEsp(ImDrawListPtr dl)
+    private static void DrawEsp(ImDrawListPtr dl, int n)
     {
-        int n = EspFeature.CopyForImGui(_render);
         if (n <= 0) return;
 
         float s = UiScale.Value;
@@ -1677,9 +1713,8 @@ internal static class ImGuiUi
     /// v0.10.0 (feasibility §2): draw the skeleton segments EspFeature published this frame - thin 1-2 px lines
     /// with a 1 px black shadow underneath so they read on any background (same discipline as the ESP labels).
     /// </summary>
-    public static void DrawBones(ImDrawListPtr dl)
+    private static void DrawBones(ImDrawListPtr dl, int n)
     {
-        int n = EspFeature.CopyBonesForImGui(_boneRender);
         if (n <= 0) return;
         float s = UiScale.Value;
         if (s < 0.5f) s = 1f;

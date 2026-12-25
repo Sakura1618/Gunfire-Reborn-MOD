@@ -412,10 +412,8 @@ internal static class ImGuiBackend
             // with the panel closed too.
             ImGuiUi.DrawStatusHud(ImGui.GetForegroundDrawList());
             ImGuiUi.DrawScrollCandidates(ImGui.GetForegroundDrawList());   // v0.48.0: 秘卷候选 box
-            // v0.17.0: the FOV-range circle.
-            ImGuiUi.DrawAimFovCircle(ImGui.GetForegroundDrawList());
-            ImGuiUi.DrawEsp(ImGui.GetForegroundDrawList());
-            ImGuiUi.DrawBones(ImGui.GetForegroundDrawList());   // v0.10.0: enemy skeleton segments
+            if (Plugin.ShopVisible) ImGuiUi.DrawSmithHint(ImGui.GetForegroundDrawList());
+            else ImGuiUi.DrawWorld(ImGui.GetForegroundDrawList());
             // v0.14.1 (A): a shop/merchant panel needs every click; while one is up our window is suppressed
             // entirely (the native passthrough is also forced ON), so the overlay can never eat its input.
             // v0.33.2: an unavailable query blocks aim input but cannot masquerade as a visible shop and hide

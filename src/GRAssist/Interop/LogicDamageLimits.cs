@@ -10,7 +10,7 @@ namespace GRAssist;
 /// Local cl_formula globals, Steam 27663057. The logic interpreter is separate from Unity.
 /// See docs/evidence/damage-caps-evidence.md. All RVAs here belong to m1logic4.dll.
 /// </summary>
-internal static class LogicDamageLimits
+internal static partial class LocalLogic
 {
     private const string FileHash = "2A575ADDA079AECEF15266F5D28AFE76BFF829370D0F8DF291A23101B94E8697";
     private const string PendingHash = "16494FE8E05B578735EE2FC42AC61A8017B8E0E8D5566F5EBAAA14BDBB5A76BF";
@@ -44,7 +44,7 @@ internal static class LogicDamageLimits
     private static int _target, _applied;
     private static long _retryAt;
     private static volatile string _status = "off";
-    internal static string Status => _status;
+    internal static string DamageStatus => _status;
 
     // Only the interpreter thread may dereference these. The original INTS are retained, never edited.
     private static IntPtr _interpreter, _globals, _replacement, _weapon, _skill;
@@ -83,7 +83,7 @@ internal static class LogicDamageLimits
     }
 
     /// <summary>Unity thread. Zero restores. A new nonzero epoch restores first, then rechecks both defaults.</summary>
-    internal static void Request(int epoch)
+    internal static void RequestDamage(int epoch)
     {
         lock (Sync)
         {

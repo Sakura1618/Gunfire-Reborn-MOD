@@ -599,7 +599,7 @@ internal static class Extra
         if (!Plugin.InLevel) { Gate("outline", "not-in-level"); RevertOutline("not-in-level"); return; }
         if (Dead()) { Gate("outline", "dead"); RevertOutline("dead"); return; }
         Ungate("outline");
-        var cam = CameraManager.MainCameraCom;
+        var cam = EspFeature.ViewCamera();
         if (cam == null) return;
 
         if (Time.frameCount < _outlineNextSweep) return;

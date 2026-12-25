@@ -13,7 +13,7 @@ namespace GRAssist;
 /// Entities: enemies from <c>NewPlayerManager.GetMonsters()</c>; everything else from
 /// <c>NewPlayerManager.PlayerDict</c>, classified with <c>GRAssist.EspTables.Classify(int)</c>
 /// (owned by the refmining workstream — not edited here).
-/// Main thread: <c>CameraManager.MainCameraCom.WorldToScreenPoint</c> -> <see cref="EspItem"/> primitives published under a
+/// Main thread: <c>CameraManager.CurCameraCom.WorldToScreenPoint</c> -> <see cref="EspItem"/> primitives published under a
 /// lock (<see cref="CollectImGui"/>); the render thread draws them on the ImGui foreground draw list
 /// (ImGuiUi.DrawEsp). Every game lookup is null-checked, the walk is inside a try/catch, and a per-frame cap
 /// bounds the work.
@@ -157,17 +157,6 @@ internal sealed class EspFeature
     private static readonly object _sharedLock = new();
     private readonly List<EspItem> _build = new(MaxItems);
 
-    /// <summary>Render thread: take this frame's primitives (copied under the lock, no allocation).</summary>
-    internal static int CopyForImGui(EspItem[] dst)
-    {
-        lock (_sharedLock)
-        {
-            int n = Math.Min(_sharedCount, dst.Length);
-            if (n > 0) Array.Copy(_shared, dst, n);
-            return n;
-        }
-    }
-
     // ---- v0.10.0 enemy skeleton (feasibility 2) ----------------------------------------------
 
     /// <summary>One bone segment in backbuffer pixels (main thread -> render thread, same as EspItem).</summary>
@@ -184,14 +173,67 @@ internal sealed class EspFeature
     private readonly List<BoneSeg> _boneBuild = new(MaxBoneSegs);
     private readonly HashSet<int> _boneSeen = new();
 
-    /// <summary>Render thread: take this frame's bone segments (copied under the lock, no allocation).</summary>
-    internal static int CopyBonesForImGui(BoneSeg[] dst)
+    internal struct Marks
+    {
+        public float AimCircleRadiusPx, SilentCircleRadiusPx, TrackCircleRadiusPx;
+        public bool AimMarkOn, LeadMarkOn;
+        public float AimMarkX, AimMarkY, LeadMarkX, LeadMarkY;
+    }
+    private static Marks _marks;
+
+    internal static Camera ViewCamera()
+    {
+        try
+        {
+            var view = CameraManager.CurCameraCom;
+            if (view != null && view.isActiveAndEnabled) return view;
+            // Never project through an inactive first-person rig when the TPS camera is loading.
+            var fallback = CameraManager.CurCameraMode == CameraMode.TPS
+                ? CameraManager.TpsCameraCom : CameraManager.MainCameraCom;
+            return fallback != null && fallback.isActiveAndEnabled ? fallback : null;
+        }
+        catch { return null; }
+    }
+
+    // Do game reads outside the lock. The render thread takes one complete frame, including
+    // aim marks, so a camera switch cannot mix boxes from one view with bones from another.
+    internal void CollectWorld(Camera cam)
+    {
+        _boneBuild.Clear();
+        CollectImGui(cam);
+        CollectSkeleton(cam);
+        var marks = CollectAimCircle(cam);
+        lock (_sharedLock)
+        {
+            _sharedCount = Math.Min(_build.Count, _shared.Length);
+            _boneCount = Math.Min(_boneBuild.Count, _boneShared.Length);
+            _build.CopyTo(0, _shared, 0, _sharedCount);
+            _boneBuild.CopyTo(0, _boneShared, 0, _boneCount);
+            _marks = marks;
+        }
+    }
+
+    internal void ClearWorld()
+    {
+        _drawnLast = 0;
+        _build.Clear();
+        RevertSkeleton("view-blocked");
+        lock (_sharedLock)
+        {
+            _sharedCount = _boneCount = 0;
+            _marks = default;
+        }
+    }
+
+    internal static Marks CopyWorld(EspItem[] items, BoneSeg[] bones, out int count, out int boneCount)
     {
         lock (_sharedLock)
         {
-            int n = Math.Min(_boneCount, dst.Length);
-            if (n > 0) Array.Copy(_boneShared, dst, n);
-            return n;
+            count = Math.Min(_sharedCount, items.Length);
+            boneCount = Math.Min(_boneCount, bones.Length);
+            if (count != 0) Array.Copy(_shared, items, count);
+            if (boneCount != 0) Array.Copy(_boneShared, bones, boneCount);
+            return _marks;
         }
     }
 
@@ -254,7 +296,7 @@ internal sealed class EspFeature
     /// Main thread: project every cached enemy's bones and publish parent->child segments for the ESP draw list.
     /// Drawing only - no game state is touched, so "revert" just drops the cache and stops publishing.
     /// </summary>
-    public void CollectSkeleton()
+    private void CollectSkeleton(Camera cam)
     {
         try
         {
@@ -265,8 +307,6 @@ internal sealed class EspFeature
                     : Extra.HeroDead ? "dead" : "master-off");
                 return;
             }
-            var cam = CameraManager.MainCameraCom;
-            if (cam == null) return;
             _skeletonOn = true;
             _skeletonRevertLogged = false;
 
@@ -305,7 +345,6 @@ internal sealed class EspFeature
                     SkeletonOne(kv.Value, cam, camPos, range, visibleOnly, majorOnly, col, now);
                 }
 
-            PublishBones();
 
             // drop the cache for enemies that are no longer drawn (left range / off screen / died / despawned)
             if (_boneCache.Count > 0)
@@ -323,7 +362,7 @@ internal sealed class EspFeature
                 " range=" + range.ToString("F0") + "m visibleOnly=" + (visibleOnly ? "1" : "0") +
                 " majorOnly=" + (majorOnly ? "1" : "0"), 5.0);
         }
-        catch (Exception e) { Plugin.HeartbeatThrottled("SKELETON_ERR", e.GetType().Name + ": " + e.Message, 5.0); }
+        catch (Exception e) { _boneBuild.Clear(); Plugin.HeartbeatThrottled("SKELETON_ERR", e.GetType().Name + ": " + e.Message, 5.0); }
     }
 
     private void SkeletonOne(NewPlayerObject o, Camera cam, Vector3 camPos, float range, bool visibleOnly,
@@ -606,16 +645,6 @@ internal sealed class EspFeature
         catch { return false; }
     }
 
-    private void PublishBones()
-    {
-        lock (_sharedLock)
-        {
-            int n = Math.Min(_boneBuild.Count, _boneShared.Length);
-            for (int i = 0; i < n; i++) _boneShared[i] = _boneBuild[i];
-            _boneCount = n;
-        }
-    }
-
     /// <summary>v0.10.0: stop drawing and drop the cache (drawing only, so nothing else to undo).</summary>
     private void RevertSkeleton(string reason)
     {
@@ -623,21 +652,10 @@ internal sealed class EspFeature
         _skeletonOn = false;
         _boneCache.Clear();
         _boneBuild.Clear();
-        PublishBones();
         if (had && !_skeletonRevertLogged)
         {
             _skeletonRevertLogged = true;
             Plugin.Heartbeat("SKELETON", "revert reason=" + reason + " (cache cleared, nothing drawn)");
-        }
-    }
-
-    private void Publish()
-    {
-        lock (_sharedLock)
-        {
-            int n = Math.Min(_build.Count, _shared.Length);
-            for (int i = 0; i < n; i++) _shared[i] = _build[i];
-            _sharedCount = n;
         }
     }
 
@@ -683,7 +701,7 @@ internal sealed class EspFeature
     /// primitives for the ImGui renderer. Emits the identical ESP_DRAWN / ESP_TYPES lines so log-based
     /// verification keeps working after the migration.
     /// </summary>
-    public void CollectImGui()
+    private void CollectImGui(Camera cam)
     {
         var cost = System.Diagnostics.Stopwatch.StartNew();   // ESP_COST
         int visited = 0;
@@ -701,8 +719,6 @@ internal sealed class EspFeature
         {
             if (!Settings.Enabled.Value || !Settings.EspEnable.Value) return;
 
-            var cam = CameraManager.MainCameraCom;
-            if (cam == null) return;
 
             int cap = Math.Max(1, Settings.EspMaxDraw.Value);
             int drawn = 0;
@@ -787,33 +803,20 @@ internal sealed class EspFeature
         }
         finally
         {
-            Publish();
             CostLog(cost, visited);   // v0.30.0: ESP_COST ms=.. n=.. named=..
         }
     }
 
     // ---- v0.17.0 FOV-range circle (screen-fixed) ---------------------------------------------
 
-    /// <summary>
-    /// The screen-space radius of the FOV-range circle in backbuffer pixels; &lt;= 0 = do not draw.
-    /// Written on the MAIN thread (<see cref="CollectAimCircle"/>), read by the render thread.
-    /// </summary>
-    internal static float AimCircleRadiusPx;
-
-    /// <summary>
-    /// v0.17.0: convert the configured FOV range (the cone around the crosshair) into a screen-space radius
-    /// for the fixed centre circle the ImGui path draws. Main thread only (it reads the camera), called from
-    /// Plugin.ImGuiTick next to CollectImGui. Publishes &lt;= 0 (i.e. "off") while the feature is off, the
-    /// cone is closed, the camera is unusable or the camera FOV is degenerate.
-    /// </summary>
-    public void CollectAimCircle()
+    private static Marks CollectAimCircle(Camera cam)
     {
+        Marks marks = default;
         float radius = 0f, silent = 0f, track = 0f;
         try
         {
             if (Settings.Enabled.Value && Settings.AimDrawFovRange.Value)
             {
-                var cam = CameraManager.MainCameraCom;
                 if (cam != null)
                 {
                     float fov = cam.fieldOfView;
@@ -829,10 +832,11 @@ internal sealed class EspFeature
             radius = 0f; silent = 0f; track = 0f;
             Plugin.HeartbeatThrottled("AIM_CIRCLE_ERR", e.GetType().Name + ": " + e.Message, 5.0);
         }
-        AimCircleRadiusPx = radius;
-        SilentCircleRadiusPx = silent;
-        TrackCircleRadiusPx = track;
-        CollectAimMarks();
+        marks.AimCircleRadiusPx = radius;
+        marks.SilentCircleRadiusPx = silent;
+        marks.TrackCircleRadiusPx = track;
+        CollectAimMarks(cam, ref marks);
+        return marks;
     }
 
     /// <summary>v0.17.0/v0.34.1: the screen radius (backbuffer px) of a cone around the crosshair; 0 when it cannot
@@ -847,19 +851,7 @@ internal sealed class EspFeature
         return r > max ? max : r;
     }
 
-    /// <summary>v0.34.1: the 静默 / 追踪 FOV rings (backbuffer px, &lt;= 0 = off). Main thread writes, render thread reads.</summary>
-    internal static float SilentCircleRadiusPx, TrackCircleRadiusPx;
-
-    /// <summary>
-    /// v0.34.1 (Aim/DrawAimPoint, 绘制瞄点): where the shared solution sends the shot, in backbuffer px - the live aim
-    /// point, and with a lead the intercept point. Written on the MAIN thread once per frame (projection camera,
-    /// Unity bottom-left -> ImGui top-left), read by the render thread; a torn pair between two frames only moves a
-    /// marker for one frame. Drawing only.
-    /// </summary>
-    internal static volatile bool AimMarkOn, LeadMarkOn;
-    internal static float AimMarkX, AimMarkY, LeadMarkX, LeadMarkY;
-
-    private static void CollectAimMarks()
+    private static void CollectAimMarks(Camera cam, ref Marks marks)
     {
         bool aimOn = false, leadOn = false;
         try
@@ -868,7 +860,6 @@ internal sealed class EspFeature
             {
                 var sol = Plugin.AimSolutionNow;
                 float now = Time.realtimeSinceStartup;
-                var cam = PullEngine.ProjectionCamera();
                 var camT = PullEngine.CameraTransform();
                 if (sol != null && sol.Fresh(now) && cam != null && camT != null)
                 {
@@ -879,7 +870,7 @@ internal sealed class EspFeature
                     var pl = cam.WorldToScreenPoint(live);
                     if (pl.z > 0f)
                     {
-                        AimMarkX = pl.x * sx; AimMarkY = (Screen.height - pl.y) * sy;
+                        marks.AimMarkX = pl.x * sx; marks.AimMarkY = (Screen.height - pl.y) * sy;
                         aimOn = true;
                     }
                     if (lead.T > 0f && (aim - live).sqrMagnitude > 0.0025f)
@@ -887,7 +878,7 @@ internal sealed class EspFeature
                         var pa = cam.WorldToScreenPoint(aim);
                         if (pa.z > 0f)
                         {
-                            LeadMarkX = pa.x * sx; LeadMarkY = (Screen.height - pa.y) * sy;
+                            marks.LeadMarkX = pa.x * sx; marks.LeadMarkY = (Screen.height - pa.y) * sy;
                             leadOn = true;
                         }
                     }
@@ -899,8 +890,8 @@ internal sealed class EspFeature
             aimOn = false; leadOn = false;
             Plugin.HeartbeatThrottled("AIM_MARK_ERR", e.GetType().Name + ": " + e.Message, 5.0);
         }
-        AimMarkOn = aimOn;
-        LeadMarkOn = leadOn;
+        marks.AimMarkOn = aimOn;
+        marks.LeadMarkOn = leadOn;
     }
 
     private static bool Wanted(EspCategory c) => c switch
@@ -1405,7 +1396,11 @@ internal sealed class EspFeature
         float minBox = UiScale.S(8f);
         if (h < minBox) h = minBox;
         float w = Math.Max(minBox, h * 0.5f);
-        rect = new Rect(sb.x - w * 0.5f, Math.Min(top, bot), w, h);
+        // Projecting only the feet for X introduces a lateral bias on pitched cameras.
+        float centerX = (sb.x + st.x) * 0.5f;
+        float centerY = (top + bot) * 0.5f;
+        if (!float.IsFinite(centerX) || !float.IsFinite(centerY) || !float.IsFinite(h)) return false;
+        rect = new Rect(centerX - w * 0.5f, centerY - h * 0.5f, w, h);
         return true;
     }
 

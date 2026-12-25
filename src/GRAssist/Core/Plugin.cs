@@ -134,6 +134,8 @@ public partial class Plugin : BasePlugin
 
         PatchTickSources();
         PatchLateHooks();
+        PatchWorldProjection();
+        SmithUpgrade.Patch();
         Extra.PatchRecoil();    // v0.9.0 §5: prefix on CameraCtrl.Recoil (skipped while the toggle is on)
         Extra.PatchSpread();    // v0.9.0 §6: postfix CArgBase.GetSpreadAccuracy + prefix VectorShiftForAttDir
         NoSpreadVisual.Patch(); // v0.23.1: Sight_logic.Recoil/UpdateBulletTrack prefixes -> hold the crosshair bloom
@@ -354,6 +356,8 @@ public partial class Plugin : BasePlugin
     internal static void RestoreAll()
     {
         try { DamageCaps.Restore(); } catch { }
+        try { SmithUpgrade.Stop("restore", true); } catch { }
+        try { Esp.ClearWorld(); } catch { }
         try { Aim.Restore(); } catch { }
         try { AutoFire.ForceRelease("restore"); } catch { }
         try { Bhop.ForceRelease("restore"); } catch { }      // never leave a synthetic Space down

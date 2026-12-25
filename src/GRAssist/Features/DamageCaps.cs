@@ -69,8 +69,8 @@ internal static class DamageCaps
             // Keep protecting the results page of this run. Never enable the combat change
             // when the display binding failed or a remote peer owns the simulation.
             _protectText = _bound && (local || (_protectText && gate == "outside"));
-            LogicDamageLimits.Request(local && _bound ? Plugin.LevelEpoch + 1 : 0);
-            string status = LogicDamageLimits.Status;
+            LocalLogic.RequestDamage(local && _bound ? Plugin.LevelEpoch + 1 : 0);
+            string status = LocalLogic.DamageStatus;
             if (gate == _lastGate && status == _lastStatus) return;
             _lastGate = gate;
             _lastStatus = status;
@@ -86,6 +86,6 @@ internal static class DamageCaps
     internal static void Restore()
     {
         _protectText = false;
-        LogicDamageLimits.Request(0);
+        LocalLogic.RequestDamage(0);
     }
 }

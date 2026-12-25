@@ -260,6 +260,7 @@ public partial class Plugin
             Phase("bhop"); Bhop.Tick();           // v0.24.0: 连跳 - synthetic Space (own guards + watchdog)
             Phase("move"); MoveSpeed.Tick();      // v0.37.0: 移速调节 gate (the postfix only reads the cached gate)
             Phase("interact"); InteractFire.Tick();   // v0.37.7: 开火时可互动 gate (+ the per-frame clear when the prefix is not bound)
+            Phase("smith"); SmithUpgrade.Tick();
             Phase("recycle"); Recycle.Tick();     // v0.25.0: 一键回收 (gated on Misc/RecycleEnabled)
             Phase("extra"); Extra.Tick();        // v0.9.0 §1/§5: the outline sweep + the recoil fallback
             Phase("bosscg"); BossCgSkip.Tick();   // v0.23.1: 跳过BOSS过场 (10 Hz / per frame during a CG, gated on Misc/AutoSkipBossCG)

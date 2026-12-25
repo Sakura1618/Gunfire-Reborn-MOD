@@ -93,13 +93,13 @@ namespace GRAssist;
 /// v0.41.1: a FORBID cup (the game has hidden it) or a DONE one is never sent.
 /// v0.42.1 (user: 「按一键回收按键，没有自动打开完成关卡解锁的金爵箱子…我想要在任意距离，只要这个箱子是解锁了的就直接回收金爵」):
 /// the level-clear cup does not exist until its box is opened (v0.41.1's "cup above a closed box" never occurs), so the
-/// key now opens every unlocked 金爵 box at any distance (<see cref="OpenGoldenCupBoxes"/>, the game's F message without
-/// its reach check) and the batch waits for the cups it produces (<see cref="WaitForBoxCups"/>); only replace cups go.
+/// key now opens every unlocked 金爵 box at any distance (<see cref="QueueGoldenBox"/>, the game's F message without
+/// its reach check) and the batch waits for the cups it produces (<see cref="RescanCups"/>); only replace cups go.
 /// v0.43.1 (user: 「金爵宝箱还是不会自动打开」; 17:53–17:59 every 【第四幕】通关金爵宝箱 was `ft=33554436 … reason=box-type-unsupported`):
 /// the level-clear box is a PASSBOX (OCPassBoxNpc), not a MAGICBOX. OCPassBoxNpc does not override OP / GetCanOp, so its F is
 /// the same OCNpcBase.OP → C2GSNPCInteract(ObjectID, NpcType, SID); both types are opened now, nothing else changes.
 /// v0.48.0 — 自动丢弃秘卷 (user: 「自动扔掉一些对我们不适用的秘卷」, 「把1~5全做了」; docs/evidence/farm-assist-evidence.md §3): with
-/// Misc/AutoDiscardScrolls on (independent of the recycle key and of Misc/RecycleEnabled), <see cref="AutoScan"/> turns the
+/// Misc/AutoDiscardScrolls on (independent of the recycle key and of Misc/RecycleEnabled), <see cref="Begin"/> turns the
 /// scroll drops that <see cref="ScrollAdvisor.Verdict"/> and the game's CheckCanRecovery pick into batches of this same state
 /// machine and send path (2026-11-01 23:50 live: scroll sends confirmed=1, 回收增益 +1 per scroll).
 /// </summary>
@@ -114,10 +114,10 @@ internal sealed class RecycleFeature
     private const int FtExchangeCup = EspTables.FIGHTTYPE_NWARRIOR_NPC_EXCHANGEGOLDENCUP;   // 33554468, 替换金爵
     private const int FtMagicBox = EspTables.FIGHTTYPE_NWARRIOR_NPC_MAGICBOX;   // 33554440, OCMagicBoxNpc (OP folded with OCNpcBase.OP)
     private const int FtPassBox = EspTables.FIGHTTYPE_NWARRIOR_NPC_PASSBOX;     // 33554436, OCPassBoxNpc - the 通关金爵宝箱 (v0.43.1)
-    private const int InteractForbid = 16;       // ServerDefine.InteractType.INTERACT_STATUS_FORBID (a cup is hidden in it)
     private const int StatusDone = 2;            // ServerDefine.InteractStatus.INTERACT_STATUS_DONE
     private const int StatusAllow = 32;          // ServerDefine.InteractType.INTERACT_STATUS_ALLOW (an unlocked box)
-    private const float BoxWaitSeconds = 4f;     // v0.42.1: after opening 金爵 boxes, look for their cups this long
+    private const float BoxConfirmSeconds = 1.3f;
+    private const float WatchSeconds = 7f;
     private const float RescanSeconds = 0.25f;   // v0.42.1: cup rescan period while waiting
     private const int BoxLineCap = 40;           // v0.42.1: RECYCLE_CUP box lines per session
     // v0.42.1: fightnpc rows named 「…金爵宝箱」 (dump-25979701/assets/fightnpc_3001/3008/3020) - the fallback when the
@@ -142,12 +142,15 @@ internal sealed class RecycleFeature
     private int _sent, _failed, _itemLines, _scrollLines, _scrolls;
     private int _cups, _cupLines;                // v0.41.0: replace-type 金爵 in this batch / CUP decision lines this session
     private readonly HashSet<int> _cupIds = new();   // v0.41.0: the batch ids that are 金爵 (sent through CupRoute)
-    // v0.42.1: the 金爵 boxes this batch opened (ObjectIDs), the cups already looked at, and the wait for the new cups
-    private readonly List<int> _openedBoxes = new();
-    private readonly HashSet<int> _seenCups = new();
-    private float _boxUntil, _nextRescan, _boxOpenedAt;
-    private bool _boxesSettled;                  // every opened box read open on the previous rescan
-    private int _newCups, _boxLines;
+    private readonly Queue<(int Id, int Sid, int Type)> _boxes = new();
+    private readonly HashSet<int> _seenCups = new(), _scrollIds = new();
+    private readonly Dictionary<int, (float Until, bool Distant)> _boxBackoff = new();
+    private readonly Dictionary<int, float> _itemBackoff = new();
+    private readonly RecycleClock _clock = new();
+    private float _boxUntil, _nextRescan, _boxSentAt, _prepareAt;
+    private int _tries;
+    private int _newCups, _boxLines, _reachLines;
+    private string _reachState = "off";
     private static readonly Dictionary<int, string> _npcNames = new();   // fightnpc sid -> Name ("" = not found)
     private static bool _boxRouteProbed;
     private static MethodInfo _boxSend;          // v0.42.1: s2cnpc.C2GSNPCInteract(int, int, int)
@@ -160,12 +163,10 @@ internal sealed class RecycleFeature
     private readonly Dictionary<string, int> _skipWhy = new(StringComparer.Ordinal);
 
     // ---- v0.48.0: 自动丢弃秘卷 ----------------------------------------------------------------------
-    private const float AutoScanSeconds = 0.5f;  // scroll-drop scan period while Misc/AutoDiscardScrolls is on and idle
     private const int AutoBatchMax = 8;          // drops per auto batch
     private const int AutoPerLevelCap = 40;      // auto sends per level
     private const int AutoLineCap = 200;         // RECYCLE_AUTO decision lines per session
-    private bool _auto;                          // the running batch is an auto-discard one
-    private float _nextAutoScan;
+    private bool _timed, _timerEnabled, _discard;
     private int _autoThisLevel, _autoLines;
     private readonly Dictionary<int, float> _autoSeen = new();      // drop id -> first scan it was seen operable
     private readonly Dictionary<int, string> _autoLogged = new();   // drop id -> the verdict last logged for it
@@ -196,53 +197,98 @@ internal sealed class RecycleFeature
         try
         {
             if (NativeInput.IsSyntheticKeyDown(VkZ)) NativeInput.KeyHold(VkZ, false);
+            _clock.Reset();
             if (_running) Stop("forced:" + reason);
+            else LocalLogic.GoalBox.Release();
         }
         catch { }
     }
 
     public void Tick()
     {
+        float now = Now();
         try
         {
-            float now = Now();
-
-            // a scene/level change must never continue a batch started in the old level
+            LocalLogic.GoalBox.Expire();
+            string reach = LocalLogic.GoalBox.Result;
+            if (_reachState != reach && _reachLines < 60)
+            {
+                _reachState = reach;
+                _reachLines++;
+                Plugin.Heartbeat("RECYCLE_REACH", "state=" + reach);
+            }
             if (Plugin.LevelEpoch != _epoch)
             {
-                _epoch = Plugin.LevelEpoch;
                 if (_running) Stop("level-change");
-                _autoSeen.Clear(); _autoLogged.Clear(); _autoThisLevel = 0;   // v0.48.0
+                _epoch = Plugin.LevelEpoch;
+                _clock.Reset();
+                _autoSeen.Clear();
+                _autoLogged.Clear();
+                _autoThisLevel = 0;
+                _boxBackoff.Clear();
+                _itemBackoff.Clear();
+                _npcNames.Clear();
             }
-
-            // v0.48.0: 自动丢弃秘卷 runs without the recycle key (and without Misc/RecycleEnabled)
             bool manual = Settings.Enabled.Value && Settings.RecycleEnabled.Value;
-            bool auto = Settings.Enabled.Value && AutoOn;
-            if (!manual && !auto)
+            bool timed = Settings.Enabled.Value && Settings.RecycleTimer.Value;
+            bool discard = Settings.Enabled.Value && AutoOn;
+            if (!manual && !timed && !discard)
             {
                 if (_running) Stop("disabled");
+                _clock.Reset();
                 return;
             }
 
-            if (_running) { Step(now); return; }
-
-            // not running: the key press is the only work, so a disabled/idle tick is a single edge test
-            if (manual && Pressed())
+            bool press = manual && Pressed();
+            if (_running)
             {
-                if (!Plugin.InLevel) { Skip("not-in-level"); return; }
-                if (Time.timeScale <= 0f) { Skip("paused"); return; }
-                if (!Plugin.SafeFocused()) { Skip("focus-lost"); return; }
-                if (Plugin.MenuOpen) { Skip("menu-open"); return; }
-                if (Plugin.ShopOpen) { Skip("shop-open"); return; }   // v0.36.1
-                if (Extra.HeroDead) { Skip("hero-dead"); return; }
-
-                Begin(now);
+                // Another press never duplicates the in-flight order. It can end the
+                // post-chest observation window and rescan the map immediately.
+                if (!press || _waitId != 0 || _boxes.Count > 0 || _idx < _ids.Count)
+                {
+                    Step(now);
+                    return;
+                }
+                Stop("manual-rescan");
+            }
+            if (!timed && !discard) _clock.Reset();
+            if (!press && !timed && !discard) return;
+            string blocked = Blocked();
+            if (blocked != null)
+            {
+                _clock.Reset();
+                if (press) Skip(blocked);
                 return;
             }
-            if (auto) AutoScan(now);
+            if (press)
+            {
+                _clock.Reset();
+                Begin(now, false);
+                return;
+            }
+            if (_clock.Due(now, Settings.RecycleInterval.Value) && LocalRun.Solo())
+                Begin(now, true);
         }
-        catch (Exception e) { Err(e); }
+        catch (Exception e)
+        {
+            if (_running) Stop("exception");
+            LocalLogic.GoalBox.Release();
+            Err(e);
+        }
     }
+
+    private static string Blocked()
+    {
+        if (!Plugin.InLevel) return "not-in-level";
+        if (Time.timeScale <= 0f) return "paused";
+        if (!Plugin.SafeFocused()) return "focus-lost";
+        if (Plugin.MenuOpen) return "menu-open";
+        if (Plugin.ShopOpen) return "shop-open";
+        if (Extra.HeroDead) return "hero-dead";
+        if (global::HeroCameraName.HeroCameraManager.InCG) return "cutscene";
+        return null;
+    }
+
 
     // ---- collection --------------------------------------------------------------------------
 
@@ -258,189 +304,139 @@ internal sealed class RecycleFeature
         catch { return false; }
     }
 
-    /// <summary>
-    /// Snapshot the current map's recyclable WEAPON drops (nearest first, at most <see cref="MaxItems"/>) and log
-    /// <c>RECYCLE start</c>. The enumeration is the same one the ESP uses - <c>NewPlayerManager.PlayerDict</c> -
-    /// so no new entity source is introduced; the classification is the pure-data
-    /// <c>EspTables.DropKindOf(fightType, shape) == DropKind.Weapon</c>.
-    /// </summary>
-    private void Begin(float now)
+    // One batch and one send queue for hand-triggered recycling, the timer and
+    // policy-driven discard. Explicit discard rules take priority for timed scrolls.
+    private void Begin(float now, bool timed)
     {
         ResetBatch(now);
-        var cands = new System.Text.StringBuilder();
-
-        float radius = 0f;
-        try { radius = Mathf.Max(0f, Settings.RecycleRadius.Value); } catch { }
-        bool scrollsOn = false, cupsOn = false;
-        try { scrollsOn = Settings.RecycleScrolls.Value; } catch { }
-        try { cupsOn = Settings.RecycleGoldenCups.Value; } catch { }
-
+        _timed = timed;
+        _timerEnabled = Settings.RecycleTimer.Value;
+        _discard = timed && AutoOn;
+        bool map = !timed || _timerEnabled;
+        bool weapons = map && (!timed || Settings.RecycleTimerWeapons.Value);
+        bool scrolls = _discard || (map && Settings.RecycleScrolls.Value);
+        bool cups = map && Settings.RecycleGoldenCups.Value;
+        float radius = Math.Max(0, Settings.RecycleRadius.Value);
+        if (!float.IsFinite(radius)) return;
+        float delay = Mathf.Clamp(Settings.AutoDiscardDelay.Value, 0.5f, 10f);
+        if (!float.IsFinite(delay)) delay = 1.5f;
         bool hasHero = TryHeroPos(out var hero);
-        int found = 0, capped = 0;
-
-        try
+        if (_autoSeen.Count > 1024) _autoSeen.Clear();
+        if (_itemBackoff.Count > 512) _itemBackoff.Clear();
+        var dict = NewPlayerManager.PlayerDict;
+        if (dict == null) return;
+        int capped = 0;
+        foreach (var kv in dict)
         {
-            var dict = NewPlayerManager.PlayerDict;
-            if (dict != null)
+            try
             {
-                foreach (var kv in dict)
+                var o = kv.Value;
+                if (o == null) continue;
+                int id = o.ObjectID, ft = (int)o.FightType;
+                if (id <= 0) continue;
+                if (cups && (ft == FtPassBox || ft == FtMagicBox))
                 {
-                    var o = kv.Value;
-                    if (o == null) continue;
-                    int id = 0, ft = 0, shape = 0;
-                    try { id = o.ObjectID; ft = (int)o.FightType; shape = o.Shape; } catch { continue; }
-                    if (id == 0) continue;
-                    // 武器掉落；v0.40.0: 开了「回收秘卷」时也看秘卷掉落；v0.41.0: 开了「回收替换金爵」时也看金爵
-                    bool cup = cupsOn && IsGoldenCupFt(ft);
-                    bool scroll = !cup && scrollsOn && IsScrollFt(ft);
-                    if (!cup && !scroll && EspTables.DropKindOf(ft, shape) != DropKind.Weapon) continue;
-                    string why;
-                    if (cup)
-                    {
-                        // v0.41.0: only the replace-type cup (its panel reads 替换已有觉醒); every other cup is skipped
-                        _seenCups.Add(id);
-                        bool ok = CupRecyclable(o, ft, out why, out string detail);
-                        CupLine(id, detail, ok, why);
-                        if (!ok)
-                        {
-                            _skipWhy.TryGetValue(why, out int sk);
-                            _skipWhy[why] = sk + 1;
-                            continue;
-                        }
-                    }
-                    // v0.36.1: only a drop the player could recycle right now (see the class notes)
-                    else if (!Recyclable(o, out why))
-                    {
-                        _skipWhy.TryGetValue(why, out int sk);
-                        _skipWhy[why] = sk + 1;
-                        continue;
-                    }
+                    QueueGoldenBox(o, ft, hasHero, hero, now);
+                    continue;
+                }
 
-                    float d = -1f;
-                    if (radius > 0f)
-                    {
-                        if (!hasHero) continue;                                        // cannot gate without a hero
-                        var tr = Anchor(o);
-                        if (tr == null) continue;
-                        try { d = Vector3.Distance(hero, tr.position); } catch { continue; }
-                        if (d > radius) continue;
-                    }
-
-                    // v0.40.0: a scroll goes only when the game would offer 回收 and (owned-only) it shows 「已拥有」
+                bool cup = cups && IsGoldenCupFt(ft);
+                bool scroll = scrolls && IsScrollFt(ft);
+                if (!cup && !scroll && (!weapons || EspTables.DropKindOf(ft, o.Shape) != DropKind.Weapon)) continue;
+                if (timed && Cooling(id, now)) continue;
+                if (cup)
+                {
+                    QueueCup(o, ft, false);
+                    continue;
+                }
+                if (!Recyclable(o, out string why))
+                {
+                    if (scroll) _autoSeen.Remove(id);
+                    CountSkip(why);
+                    continue;
+                }
+                bool filtered = scroll && _discard;
+                float distance = -1;
+                if (filtered)
+                {
+                    if (_scrolls >= AutoBatchMax || _autoThisLevel + _scrolls >= AutoPerLevelCap) continue;
+                    if (!_autoSeen.TryGetValue(id, out float first)) { _autoSeen[id] = now; continue; }
+                    if (now - first < delay) continue;
+                    bool send = AutoCheck(o, out why, out string detail);
+                    AutoLine(id, detail, send, why);
+                    if (!send) continue;
+                }
+                else
+                {
+                    if (radius > 0 && (!hasHero || !InRadius(o, hero, radius, out distance))) continue;
                     if (scroll)
                     {
                         bool send = ScrollCheck(o, out why, out string detail);
+                        if (timed && send && ProtectedScroll(o)) { send = false; why = "protected"; }
                         ScrollLine(id, detail, send, why);
-                        if (!send)
-                        {
-                            _skipWhy.TryGetValue(why, out int sk);
-                            _skipWhy[why] = sk + 1;
-                            continue;
-                        }
+                        if (!send) { CountSkip(why); continue; }
                     }
-
-                    found++;
-                    if (scroll) _scrolls++;
-                    if (cup) _cups++;
-                    if (_ids.Count >= MaxItems) { capped++; continue; }
-                    _ids.Add(id);
-                    _dist.Add(d);
-                    if (cup) _cupIds.Add(id);
-                    if (_ids.Count <= 8) cands.Append(_ids.Count > 1 ? "," : "").Append(id).Append(':').Append(shape);
+                    else if (timed && !global::HeroCtrlMgr.CheckCanRecovery(id)) { CountSkip("no-recovery"); continue; }
                 }
+                // Leave space for a late goblet, even on a floor with hundreds of weapons.
+                if (_ids.Count >= MaxItems - (cups ? 1 : 0)) { capped++; continue; }
+                _ids.Add(id);
+                _dist.Add(distance);
+                if (scroll) { _scrolls++; _scrollIds.Add(id); }
             }
+            catch (Exception e) { Err(e); }
         }
-        catch (Exception e) { Err(e); }
-
-        // nearest first: a partial batch (an abort halfway) has then already recycled the closest drops
-        try { SortByDistance(); } catch { }
-
-        // v0.42.1: a level-clear 金爵 cup only exists once its box is open (2026-11-01 02:46-02:48: found=0 before F, the
-        // replace cup appeared after it). Every unlocked 金爵 box is opened now, at any distance; the batch then looks for
-        // the new cups (WaitForBoxCups) and recycles the replace ones the same way.
-        if (cupsOn)
+        SortByDistance();
+        if (_ids.Count == 0 && _boxes.Count == 0)
         {
-            try { OpenGoldenCupBoxes(hasHero, hero); } catch (Exception e) { Err(e); }
-            if (_openedBoxes.Count > 0) { _boxOpenedAt = now; _boxUntil = now + BoxWaitSeconds; _nextRescan = now + RescanSeconds; }
+            if (!timed || Plugin.ShouldLog("RECYCLE_IDLE", 20))
+                Plugin.Heartbeat("RECYCLE", $"done mode={(timed ? "timer" : "key")} n=0 reason=no-target skipped=[{SkipText()}]");
+            return;
         }
-
-        Plugin.Heartbeat("RECYCLE",
-            $"start n={_ids.Count} found={found} scrolls={_scrolls} cups={_cups} boxes={_openedBoxes.Count} capped={capped} " +
-            $"radius={radius:F0} route={_routeText} heroPos={(hasHero ? 1 : 0)} ids=[{cands}] skipped=[{SkipText()}]");
-
-        if (_ids.Count == 0 && _openedBoxes.Count == 0) { Plugin.Heartbeat("RECYCLE", "done n=0 failed=0 reason=no-target"); return; }
-
         _running = true;
-        _nextAt = now;                        // the first drop may go out this very frame
+        _nextAt = now;
+        Plugin.Heartbeat("RECYCLE", $"start mode={(timed ? "timer" : "key")} n={_ids.Count} scrolls={_scrolls} cups={_cups} boxes={_boxes.Count} capped={capped} radius={radius:F0} route={_routeText} skipped=[{SkipText()}]");
+    }
+
+    private void CountSkip(string why)
+    {
+        if (why == null) return;
+        _skipWhy.TryGetValue(why, out int n);
+        _skipWhy[why] = n + 1;
+    }
+
+    private bool Cooling(int id, float now) => _itemBackoff.TryGetValue(id, out float until) && now < until;
+
+    private static bool ProtectedScroll(NewPlayerObject o)
+    {
+        var drop = o.DropOPCom;
+        int sid = drop.DropFirstItemSID;
+        return sid <= 0 || ScrollAdvisor.InKeepList(sid) || (drop.ItemLevel == 2 && OwnedGrade(sid) == 1);
+    }
+
+    private static bool InRadius(NewPlayerObject o, Vector3 hero, float radius, out float distance)
+    {
+        distance = -1f;
+        var tr = Anchor(o);
+        if (tr == null) return false;
+        distance = Vector3.Distance(hero, tr.position);
+        return distance <= radius;
     }
 
     private void ResetBatch(float now)
     {
         _ids.Clear(); _dist.Clear();
-        _sent = 0; _failed = 0; _idx = 0;
-        _waitId = 0; _confirmed = 0; _unconfirmed = 0; _skippedLate = 0;
-        _scrolls = 0; _cups = 0;
-        _cupIds.Clear(); _openedBoxes.Clear(); _seenCups.Clear();
-        _newCups = 0; _boxesSettled = false;
+        _sent = _failed = _idx = _waitId = _confirmed = _unconfirmed = _skippedLate = 0;
+        _scrolls = _cups = _newCups = 0;
+        _cupIds.Clear(); _scrollIds.Clear(); _boxes.Clear(); _seenCups.Clear();
+        _boxUntil = _nextRescan = _boxSentAt = _prepareAt = 0f;
+        _tries = 0;
         _skipWhy.Clear();
         _startedAt = now;
-        _auto = false;
     }
 
-    // ---- v0.48.0: 自动丢弃秘卷 (Misc/AutoDiscardScrolls; docs/evidence/farm-assist-evidence.md §3) --------------------
+    private static bool AutoOn => Settings.AutoDiscardScrolls.Value;
 
-    private static bool AutoOn
-    {
-        get { try { return Settings.AutoDiscardScrolls.Value; } catch { return false; } }
-    }
-
-    /// <summary>
-    /// v0.48.0: every <see cref="AutoScanSeconds"/>, the scroll drops (RELIC / RELIC_CURSE only) that have lain operable for
-    /// Misc/AutoDiscardDelay seconds and that <see cref="AutoCheck"/> picks become one batch of the same state machine the
-    /// recycle key uses (one drop at a time, the next once the server took it, the same guards). Nothing is pressed.
-    /// </summary>
-    private void AutoScan(float now)
-    {
-        if (now < _nextAutoScan) return;
-        _nextAutoScan = now + AutoScanSeconds;
-        if (!Plugin.InLevel || Time.timeScale <= 0f || !Plugin.SafeFocused() || Plugin.MenuOpen || Plugin.ShopOpen || Extra.HeroDead) return;
-        if (_autoThisLevel >= AutoPerLevelCap) return;
-        float delay = 1.5f;
-        try { delay = Mathf.Clamp(Settings.AutoDiscardDelay.Value, 0.5f, 10f); } catch { }
-
-        ResetBatch(now);
-        var cands = new System.Text.StringBuilder();
-        try
-        {
-            var dict = NewPlayerManager.PlayerDict;
-            if (dict == null) return;
-            foreach (var kv in dict)
-            {
-                var o = kv.Value;
-                if (o == null) continue;
-                int id = 0, ft = 0;
-                try { id = o.ObjectID; ft = (int)o.FightType; } catch { continue; }
-                if (id == 0 || !IsScrollFt(ft)) continue;
-                if (!Recyclable(o, out _)) { _autoSeen.Remove(id); continue; }
-                if (!_autoSeen.TryGetValue(id, out float since)) { _autoSeen[id] = now; continue; }
-                if (now - since < delay) continue;
-                bool send = AutoCheck(o, out string why, out string detail);
-                AutoLine(id, detail, send, why);
-                if (!send) continue;
-                _ids.Add(id);
-                _dist.Add(-1f);
-                if (_ids.Count <= 8) cands.Append(_ids.Count > 1 ? "," : "").Append(id);
-                if (_ids.Count >= AutoBatchMax || _autoThisLevel + _ids.Count >= AutoPerLevelCap) break;
-            }
-        }
-        catch (Exception e) { Err(e); }
-        if (_ids.Count == 0) return;
-        _scrolls = _ids.Count;
-        _auto = true;
-        Plugin.Heartbeat("RECYCLE", $"start mode=auto n={_ids.Count} route={_routeText} levelSent={_autoThisLevel}/{AutoPerLevelCap} ids=[{cands}]");
-        _running = true;
-        _nextAt = now;
-    }
 
     /// <summary>v0.48.0: the 自动丢弃 decision for one scroll drop: <see cref="ScrollAdvisor.Verdict"/> (keep list, owned state,
     /// discard list, 不建议, 灵气连接), then the game's own CheckCanRecovery (what shows 按住回收).</summary>
@@ -510,41 +506,51 @@ internal sealed class RecycleFeature
     /// <summary>One step per tick: send the next drop when its 80 ms slot has come, then finish the batch.</summary>
     private void Step(float now)
     {
-        // guards that must abort the batch immediately (contract §5)
-        if (!Settings.Enabled.Value || (_auto ? !AutoOn : !Settings.RecycleEnabled.Value)) { Stop("disabled"); return; }
-        if (!Plugin.InLevel) { Stop("not-in-level"); return; }
-        if (Time.timeScale <= 0f) { Stop("paused"); return; }
-        if (!Plugin.SafeFocused()) { Stop("focus-lost"); return; }
-        if (Extra.HeroDead) { Stop("hero-dead"); return; }
-        if (Plugin.MenuOpen) { Stop("menu-open"); return; }
-        if (Plugin.ShopOpen) { Stop("shop-open"); return; }   // v0.36.1: a panel the send opened ends the batch
+        if (!Settings.Enabled.Value || (_timed ?
+            (_timerEnabled != Settings.RecycleTimer.Value || _discard != AutoOn) : !Settings.RecycleEnabled.Value))
+        { Stop("disabled"); return; }
+        string blocked = Blocked();
+        if (blocked != null) { Stop(blocked); return; }
+        if ((_timed || _boxes.Count != 0) && !LocalRun.Solo()) { Stop("not-solo"); return; }
+        if (!Settings.RecycleGoldenCups.Value && (_boxes.Count > 0 || _boxUntil > 0)) EndBoxes();
+        if (_boxes.Count > 0 && StepBoxes(now)) return;
+        if (_boxUntil > 0 && now >= _nextRescan)
+        {
+            _nextRescan = now + RescanSeconds;
+            RescanCups(now);
+            if (now >= _boxUntil)
+            {
+                Plugin.Heartbeat("RECYCLE_CUP", $"watch end eligible={_newCups} reason={(_newCups > 0 ? "found" : "timeout")}");
+                _boxUntil = 0;
+            }
+        }
 
-        // v0.36.1: one at a time - the last drop must have left PlayerDict (taken by the server) first
         if (_waitId != 0)
         {
-            if (Present(_waitId, out _) && now < _waitUntil) return;
-            if (Present(_waitId, out _)) _unconfirmed++; else _confirmed++;
+            bool exists = Present(_waitId, out _);
+            if (exists && now < _waitUntil) return;
+            if (exists)
+            {
+                _unconfirmed++;
+                if (_timed) _itemBackoff[_waitId] = now + 10f;
+            }
+            else { _confirmed++; _autoSeen.Remove(_waitId); _itemBackoff.Remove(_waitId); }
             _waitId = 0;
             _nextAt = Math.Max(_nextAt, now + GapSeconds);
         }
-
         if (_idx >= _ids.Count)
         {
-            if (WaitForBoxCups(now)) return;             // v0.42.1: the opened 金爵 boxes may still produce cups
-            Stop("complete");
+            if (_boxUntil <= 0f) Stop("complete");
             return;
         }
-        if (now < _nextAt) return;                       // the 80 ms slot has not come yet - no work this frame
+        if (now < _nextAt) return;
 
         int id = _ids[_idx];
-        float d = _dist[_idx];
-        _idx++;
-        // v0.36.1: re-check right before the send (the drop may have landed / been picked / vanished since Begin)
+        float d = _dist[_idx++];
         string why = "gone";
         bool cup = _cupIds.Contains(id);
-        if (!Present(id, out var o) ||
-            (cup ? !CupStillOk(o, out why)
-                 : !Recyclable(o, out why) || (_auto ? !AutoStillOk(o, out why) : !ScrollStillOk(o, out why))))
+        if (!Present(id, out var o) || o.ObjectID != id ||
+            (cup ? !CupStillOk(o, out why) : !DropStillOk(o, id, out why)))
         {
             _skippedLate++;
             if (_itemLines < ItemLineCap)
@@ -554,13 +560,39 @@ internal sealed class RecycleFeature
             }
             return;
         }
-        bool ok = Send(id, _idx, _ids.Count, d);
-        if (ok) { _sent++; _waitId = id; _waitUntil = now + ConfirmSeconds; if (_auto) _autoThisLevel++; }
-        else _failed++;
+        if (Send(id, _idx, _ids.Count, d))
+        {
+            _sent++;
+            _waitId = id;
+            _waitUntil = now + ConfirmSeconds;
+            if (_discard && _scrollIds.Contains(id)) _autoThisLevel++;
+        }
+        else { _failed++; if (_timed) _itemBackoff[id] = now + 10f; }
         _nextAt = now + GapSeconds;
     }
 
-    /// <summary>v0.36.1: the drop is still in PlayerDict (and its proxy is alive).</summary>
+    private bool DropStillOk(NewPlayerObject o, int id, out string why)
+    {
+        if (!Recyclable(o, out why)) return false;
+        bool scroll = _scrollIds.Contains(id);
+        if (scroll && _discard) return AutoStillOk(o, out why);
+        float radius = Settings.RecycleRadius.Value;
+        if (!float.IsFinite(radius) || (radius > 0f && (!TryHeroPos(out var hero) || !InRadius(o, hero, radius, out _))))
+        { why = "out-of-range"; return false; }
+        int ft = (int)o.FightType;
+        if (scroll)
+        {
+            if (!IsScrollFt(ft) || (_timed && ProtectedScroll(o))) { why = "protected"; return false; }
+            return ScrollStillOk(o, out why);
+        }
+        if (EspTables.DropKindOf(ft, o.Shape) != DropKind.Weapon)
+        { why = "changed-kind"; return false; }
+        if (_timed && (!Settings.RecycleTimerWeapons.Value || !global::HeroCtrlMgr.CheckCanRecovery(id)))
+        { why = "weapon-off-or-ineligible"; return false; }
+        return true;
+    }
+
+
     private static bool Present(int id, out NewPlayerObject o)
     {
         o = null;
@@ -705,8 +737,8 @@ internal sealed class RecycleFeature
             int npcType = npc.NpcType, itype = (int)npc.InteractType, istat = (int)npc.InteractStatus;
             detail = $"ft={ft} stype={stype} npcType={npcType} itype={itype} istat={istat}";
             if (npcType != FtExchangeCup || (stype >= 0 && stype != FtExchangeCup)) { why = "cup-type-mismatch"; return false; }
-            if (itype == InteractForbid) { why = "cup-forbid"; return false; }
             if (istat == StatusDone) { why = "cup-done"; return false; }
+            if (itype != StatusAllow || istat != 1) { why = "cup-forbid"; return false; }
             if (global::NpcManager.IsNotRecycleGoldenCup(npcType)) { why = "cup-no-recycle"; return false; }
             return true;
         }
@@ -727,41 +759,98 @@ internal sealed class RecycleFeature
 
     // ---- v0.42.1: level-clear 金爵 boxes ----------------------------------------------------------
 
-    /// <summary>
-    /// v0.42.1 (user: 「按一键回收按键，没有自动打开完成关卡解锁的金爵箱子…我想要在任意距离，只要这个箱子是解锁了的（靠近后可按F打开的）
-    /// 就直接回收金爵」): open every unlocked 金爵 box on the map, whatever the distance. A box is a chest NPC whose fightnpc
-    /// row is named 「…金爵宝箱」 (not 「掉落普通天赋金爵的宝箱」); it is opened only while it is a PASSBOX or MAGICBOX, unlocked
-    /// (InteractType ALLOW - the state in which the game shows its 可开启 effect and the F prompt), not open yet
-    /// (InteractStatus != DONE) and its own GetCanOp() agrees. The open is the message the game's F sends
-    /// (OCNpcBase.OP → s2cnpc.C2GSNPCInteract(ObjectID, NpcType, SID)) without the client-side reach check.
-    /// </summary>
-    private void OpenGoldenCupBoxes(bool hasHero, Vector3 hero)
+    private void QueueGoldenBox(NewPlayerObject box, int ft, bool hasHero, Vector3 hero, float now)
     {
-        var dict = NewPlayerManager.PlayerDict;
-        if (dict == null) return;
-        var toOpen = new List<NewPlayerObject>();
-        foreach (var kv in dict)
+        int id = box.ObjectID;
+        if (_boxes.Count >= 8 || !LocalRun.Solo()) return;
+        if (_timed && _boxBackoff.TryGetValue(id, out var backoff) && now < backoff.Until)
         {
-            var b = kv.Value;
-            if (b == null) continue;
-            int ft;
-            try { ft = (int)b.FightType; } catch { continue; }
-            if (!IsBoxFt(ft)) continue;
-            bool ok = GoldenBoxCheck(b, ft, hasHero, hero, out string why, out string detail);
-            if (why == "box-not-golden") continue;   // ordinary chests are not logged
-            BoxLine(detail, ok, why);
-            if (ok) toOpen.Add(b);
+            // If a far attempt failed, let one close attempt run immediately.
+            var tr = box.gameTrans;
+            if (!backoff.Distant || !hasHero || tr == null || Vector3.Distance(hero, tr.position) > 4.5f) return;
         }
-        foreach (var b in toOpen)
-            if (SendBoxOpen(b)) _openedBoxes.Add(b.ObjectID);
+        bool ok = GoldenBoxCheck(box, ft, hasHero, hero, out string why, out string detail);
+        if (why != "box-not-golden" && (ok || !_timed)) BoxLine(detail, ok, why);
+        if (ok) _boxes.Enqueue((id, box.SID, ft));
     }
 
-    /// <summary>The chest NPC types a level-clear 金爵 box could be logged as (only PASSBOX / MAGICBOX are opened: their F is
-    /// OCNpcBase.OP; the other types' F is not verified).</summary>
-    private static bool IsBoxFt(int ft) =>
-        ft == FtMagicBox || ft == EspTables.FIGHTTYPE_NWARRIOR_NPC_ITEMBOX || ft == FtPassBox ||
-        ft == EspTables.FIGHTTYPE_NWARRIOR_NPC_LOCKEDBOX || ft == EspTables.FIGHTTYPE_NWARRIOR_NPC_EVENT ||
-        ft == EspTables.FIGHTTYPE_NWARRIOR_NPC_INITBOX;
+    // Serialize box requests ahead of drops. Only a matching open state is an
+    // acknowledgement. The interaction call returning successfully proves dispatch alone.
+    private bool StepBoxes(float now)
+    {
+        if (now < _nextAt) return true;
+        var target = _boxes.Peek();
+        if (!Present(target.Id, out var box) || box.SID != target.Sid || (int)box.FightType != target.Type)
+            return FinishBox(now, "gone", false);
+        var npc = box.NPCOPCom;
+        if (npc == null || !GameApi.Alive(npc) || npc.ObjectID != target.Id ||
+            npc.SID != target.Sid || npc.NpcType != target.Type)
+            return FinishBox(now, "identity", false);
+        if ((int)npc.InteractStatus == StatusDone)
+            return FinishBox(now, "opened", true);
+        if (_boxSentAt > 0f)
+        {
+            if (now - _boxSentAt < BoxConfirmSeconds)
+            {
+                _nextAt = now + 0.10f;
+                return true;
+            }
+            if (_tries >= 2) return FinishBox(now, "unconfirmed", false);
+            LocalLogic.GoalBox.Release();
+            _prepareAt = _boxSentAt = 0f;
+            _nextAt = now + 0.25f;
+            return true;
+        }
+
+        bool hasHero = TryHeroPos(out var hero);
+        if (!GoldenBoxCheck(box, target.Type, hasHero, hero, out string why, out _))
+            return FinishBox(now, why, false);
+        bool remote = target.Type == FtPassBox &&
+            (!hasHero || box.gameTrans == null || Vector3.Distance(hero, box.gameTrans.position) > 4.5f);
+        if (remote)
+        {
+            if (_prepareAt <= 0) _prepareAt = now;
+            var reach = LocalLogic.GoalBox.Prepare(target.Id);
+            if (reach == LocalLogic.GoalBox.State.Waiting && now - _prepareAt < 1.2f)
+            { _nextAt = now + 0.04f; return true; }
+            if (reach != LocalLogic.GoalBox.State.Ready)
+                return FinishBox(now, "reach-" + LocalLogic.GoalBox.Result, false);
+        }
+        _tries++;
+        if (!SendBoxOpen(box)) return FinishBox(now, "send-failed", false);
+        _boxSentAt = now;
+        _nextAt = now + 0.10f;
+        return true;
+    }
+
+    private bool FinishBox(float now, string reason, bool confirmed)
+    {
+        var box = _boxes.Dequeue();
+        string reach = _prepareAt > 0 ? LocalLogic.GoalBox.Result : "normal";
+        LocalLogic.GoalBox.Release();
+        if (!confirmed && (_tries > 0 || _prepareAt > 0)) _boxBackoff[box.Id] = (now + 20f, _prepareAt > 0);
+        else if (confirmed) _boxBackoff.Remove(box.Id);
+        if (_tries > 0 || confirmed)
+        {
+            // The box may leave PlayerDict before the replacement goblet exists.
+            _boxUntil = now + (_timed ? Math.Min(WatchSeconds, RecycleClock.Seconds(Settings.RecycleInterval.Value)) : WatchSeconds);
+            _nextRescan = now;
+        }
+        Plugin.Heartbeat("RECYCLE_CUP", $"box-result id={box.Id} confirmed={(confirmed ? 1 : 0)} reason={reason} tries={_tries} reach={reach}");
+        _boxSentAt = _prepareAt = 0f;
+        _tries = 0;
+        _nextAt = now + GapSeconds;
+        return _boxes.Count > 0;
+    }
+
+    private void EndBoxes()
+    {
+        LocalLogic.GoalBox.Release();
+        _boxes.Clear();
+        _boxUntil = _boxSentAt = _prepareAt = 0;
+        _tries = 0;
+    }
+
 
     private static bool GoldenBoxCheck(NewPlayerObject b, int ft, bool hasHero, Vector3 hero, out string why, out string detail)
     {
@@ -771,9 +860,9 @@ internal sealed class RecycleFeature
         {
             int sid = b.SID;
             string name = NpcName(sid);
-            bool golden = !string.IsNullOrEmpty(name)
-                ? name.Contains("金爵宝箱") && !name.Contains("普通天赋")
-                : GoldenBoxSids.Contains(sid);
+            bool golden = !name.Contains("普通天赋") &&
+                (name.Contains("金爵宝箱") || (ft == FtPassBox && GoldenBoxSids.Contains(sid)) ||
+                 (name.Length == 0 && GoldenBoxSids.Contains(sid)));
             if (!golden) { why = "box-not-golden"; return false; }
             var bn = b.NPCOPCom;
             if (bn == null || !GameApi.Alive(bn)) { why = "box-unreadable"; detail = $"box={b.ObjectID} sid={sid}"; return false; }
@@ -784,7 +873,7 @@ internal sealed class RecycleFeature
                      $"istat={istat} cs={(int)bn.ChallengeState} dist={(dist >= 0f ? dist.ToString("F1") + "m" : "n/a")}";
             if (ft != FtPassBox && ft != FtMagicBox) { why = "box-type-unsupported"; return false; }
             if (istat == StatusDone) { why = "box-open-already"; return false; }
-            if (itype != StatusAllow) { why = "box-locked"; return false; }
+            if (itype != StatusAllow || istat != 1) { why = "box-locked"; return false; }
             if (!bn.GetCanOp()) { why = "box-cannot-op"; return false; }
             return true;
         }
@@ -810,7 +899,7 @@ internal sealed class RecycleFeature
                 }
         }
         catch { n = ""; }
-        _npcNames[sid] = n;
+        if (n.Length != 0) _npcNames[sid] = n;
         return n;
     }
 
@@ -833,7 +922,7 @@ internal sealed class RecycleFeature
         catch (Exception e) { Err(e); }
         finally { hooks = HookGuard.EndGameCall(); }
         Plugin.Heartbeat("RECYCLE_CUP", $"box-open box={id} type={npcType} sid={sid} ok={(ok ? 1 : 0)} " +
-            $"wait<={BoxWaitSeconds:F0}s hooksDuringCall={hooks}");
+            $"try={_tries} awaiting=state hooksDuringCall={hooks}");
         return ok;
     }
 
@@ -868,75 +957,37 @@ internal sealed class RecycleFeature
         }
     }
 
-    /// <summary>The box is still in PlayerDict and not open yet.</summary>
-    private static bool BoxStillClosed(int boxId)
+    private void RescanCups(float now)
     {
-        try
-        {
-            if (!Present(boxId, out var b)) return false;
-            var bn = b.NPCOPCom;
-            return bn != null && (int)bn.InteractStatus != StatusDone;
-        }
-        catch { return false; }
-    }
-
-    /// <summary>
-    /// v0.42.1: after the batch ran out, keep looking (every <see cref="RescanSeconds"/>, at most
-    /// <see cref="BoxWaitSeconds"/>) for the cups the opened boxes produce; a replace cup is appended to the batch and
-    /// sent like any other. Ends once every opened box reads open (or left PlayerDict) and one more rescan found nothing.
-    /// True = keep the batch running.
-    /// </summary>
-    private bool WaitForBoxCups(float now)
-    {
-        if (_openedBoxes.Count == 0) return false;
-        if (now >= _boxUntil) { EndBoxWait(now, "timeout"); return false; }
-        if (now < _nextRescan) return true;
-        _nextRescan = now + RescanSeconds;
-        int added = RescanCups();
-        if (added > 0) { _boxesSettled = false; return true; }
-        bool allOpen = true;
-        foreach (int b in _openedBoxes) if (BoxStillClosed(b)) { allOpen = false; break; }
-        if (!allOpen) return true;
-        if (!_boxesSettled) { _boxesSettled = true; return true; }   // one more rescan once the boxes read open
-        EndBoxWait(now, "settled");
-        return false;
-    }
-
-    private void EndBoxWait(float now, string reason)
-    {
-        int stillClosed = 0;
-        foreach (int b in _openedBoxes) if (BoxStillClosed(b)) stillClosed++;
-        Plugin.Heartbeat("RECYCLE_CUP", $"box-wait end boxes={_openedBoxes.Count} stillClosed={stillClosed} newCups={_newCups} " +
-            $"reason={reason} ms={(now - _boxOpenedAt) * 1000f:F0}");
-        _openedBoxes.Clear();
-    }
-
-    /// <summary>New 金爵 in PlayerDict since the batch began: each is judged once (RECYCLE_CUP line); a replace cup is
-    /// appended to the batch. Returns how many were appended.</summary>
-    private int RescanCups()
-    {
-        int added = 0;
         var dict = NewPlayerManager.PlayerDict;
-        if (dict == null) return 0;
+        if (dict == null) return;
         foreach (var kv in dict)
         {
             var o = kv.Value;
             if (o == null) continue;
             int id, ft;
             try { id = o.ObjectID; ft = (int)o.FightType; } catch { continue; }
-            if (id == 0 || !IsGoldenCupFt(ft) || !_seenCups.Add(id)) continue;
-            _newCups++;
-            bool ok = CupRecyclable(o, ft, out string why, out string detail);
-            CupLine(id, detail + " new=1", ok, why);
-            if (!ok || _ids.Count >= MaxItems) continue;
-            _ids.Add(id);
-            _dist.Add(-1f);
-            _cupIds.Add(id);
-            _cups++;
-            added++;
+            if (id <= 0 || !IsGoldenCupFt(ft) || _seenCups.Contains(id) || (_timed && Cooling(id, now))) continue;
+            if (QueueCup(o, ft, true)) _newCups++;
         }
-        return added;
     }
+
+    private bool QueueCup(NewPlayerObject o, int ft, bool spawned)
+    {
+        int id = o.ObjectID;
+        bool ok = CupRecyclable(o, ft, out string why, out string detail);
+        if (!spawned || ok) CupLine(id, detail + (spawned ? " new=1" : ""), ok, why);
+        // An exchange cup can be present but hidden or not yet initialized. Retry it
+        // on the next poll. A normal goblet is never a candidate.
+        if (ft != FtExchangeCup) _seenCups.Add(id);
+        if (!ok || _ids.Count >= MaxItems || !_seenCups.Add(id)) return false;
+        _ids.Add(id);
+        _dist.Add(-1f);
+        _cupIds.Add(id);
+        _cups++;
+        return true;
+    }
+
 
     private void BoxLine(string detail, bool open, string why)
     {
@@ -969,10 +1020,10 @@ internal sealed class RecycleFeature
         float ms = (Now() - _startedAt) * 1000f;
         Plugin.Heartbeat("RECYCLE",
             $"done n={_sent} failed={_failed} total={_ids.Count} confirmed={_confirmed} unconfirmed={_unconfirmed} " +
-            $"skippedLate={_skippedLate} reason={reason} ms={ms:F0}" + (_auto ? " mode=auto" : ""));
-        _auto = false;
-        if (_openedBoxes.Count > 0) EndBoxWait(Now(), "stopped:" + reason);   // v0.42.1: an abort mid-wait is logged too
-        _ids.Clear(); _dist.Clear(); _cupIds.Clear(); _seenCups.Clear();
+            $"skippedLate={_skippedLate} reason={reason} ms={ms:F0}" + (_timed ? " mode=timer" : ""));
+        EndBoxes();
+        _timed = _discard = false;
+        _ids.Clear(); _dist.Clear(); _cupIds.Clear(); _scrollIds.Clear(); _seenCups.Clear();
         _idx = 0;
         _waitId = 0;
     }
@@ -1112,6 +1163,8 @@ internal sealed class RecycleFeature
         pos = default;
         try
         {
+            var live = global::HeroCtrlMgr.HeroObj?.gameTrans;
+            if (live != null) { pos = live.position; return true; }
             var h = GameApi.GetStatic("AimAssistCtrl", "HeroObj");
             if (h == null) h = GameApi.GetStatic("HeroHandSkinCtrl", "HeroObj");
             if (h == null) return false;
