@@ -1,6 +1,6 @@
 # 安装、构建与回滚
 
-GRAssist **v0.51.0** 适配 Windows x64 上的《枪火重生》Steam build **27663057**。
+GRAssist **v0.51.1** 适配 Windows x64 上的《枪火重生》Steam build **27663057**。
 
 **English** · [Installation and language settings](usage.en.md)
 
@@ -41,6 +41,6 @@ dotnet build .\src\GRAssist\GRAssist.csproj -c Release
 
 **游戏更新后，如果游戏构建指纹与旧版模组不匹配，GRAssist 会自动熔断。** GRAssist 在加载面板和安装补丁前检查 `GameAssembly.dll` 的构建指纹。指纹不匹配或无法读取时，模组会停用本次会话的面板和辅助功能，按 Home 或备用键都不会打开菜单。这样可以避免旧版补丁作用于错误的游戏地址。
 
-打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.51.0]`。
+打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.51.1]`。
 
 当前适配状态见 [BuildInfo.cs](../../src/GRAssist/Core/BuildInfo.cs)。

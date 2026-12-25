@@ -1,6 +1,6 @@
 # GRAssist 使用手册
 
-适用模组版本 **v0.51.0**，游戏 build **27663057**。
+适用模组版本 **v0.51.1**，游戏 build **27663057**。
 
 这份手册只写**当前版本**能用的东西：
 - 完整配置键表（自动生成）：[config-reference.md](config-reference.md)——面板上没有的细调参数都在这里，默认值就是模组自己的判断
@@ -31,13 +31,13 @@
 
 | 默认开 | 默认关 |
 |---|---|
-| 总开关、拉枪开关（按住 **Alt** 才拉枪）、**无后坐力、无扩散**、仅可见 / 严格可见、**跳过钱龙分身**、尊重游戏吸附、联动开火、双持两枪齐射、目标阵亡改追、实时状态栏、秒伤统计（只读）、跳过更新公告、暂停恢复；自动技能下的獒乌·精英双持、陆吾护盾（总开关「自动技能」默认关）；v0.48.0 秘卷标注、怪物秘卷标注（只读），以及伤害分析下的测量自动分段、刷伤状态栏（伤害分析本身默认关） | **解除伤害上限**、**自动战斗**、**自动丢弃秘卷**、**自动技能**、自动扳机、透视、描边、骨骼、视野、第三人称、静默自瞄、子弹追踪、弹道预判、屏蔽武器吸附、连跳、一键回收、拾取范围、跳过首领过场、伤害分析（只读） |
+| 总开关、拉枪开关（按住 **Alt** 才拉枪）、**无后坐力、无扩散**、仅可见 / 严格可见、**跳过钱龙分身**、尊重游戏吸附、联动开火、双持两枪齐射、目标阵亡改追、实时状态栏、秒伤统计（只读）、跳过更新公告、暂停恢复；自动技能下的獒乌·精英双持、陆吾护盾（总开关「自动技能」默认关）；v0.48.0 秘卷标注、怪物秘卷标注（只读），以及伤害分析下的测量自动分段、刷伤状态栏（伤害分析本身默认关） | **解除伤害上限**、**自动战斗**、**自动丢弃秘卷**、**自动技能**、自动扳机、透视、描边、骨骼、视野、第三人称、静默自瞄、子弹追踪、弹道预判、屏蔽武器吸附、连跳、一键回收、工匠连续强化、定时回收、拾取范围、跳过首领过场、伤害分析（只读） |
 
 ---
 
 ## 2. 面板页面
 
-面板只有中文，v0.42.0 起有 **4** 个标签页：**战斗、视觉、技能、杂项**（「技能」页见 §2.4，v0.35.0–v0.41.1 只有 3 页）。v0.34.1 的细调滑块（锥角、速度、开火门限、各种 FOV、追踪参数、弱点微调、探针等）都从面板拿掉了，改由 cfg 键保存，默认值即模组自己的判断；面板也不再显示实时状态行（证据都在日志里）。括号里是 cfg 里的 `段/键`。
+面板支持中英文。v0.42.0 起有 **4** 个标签页，分别是**战斗、视觉、技能、杂项**（「技能」页见 §2.4，v0.35.0–v0.41.1 只有 3 页）。v0.34.1 的细调滑块（锥角、速度、开火门限、各种 FOV、追踪参数、弱点微调、探针等）都从面板拿掉了，改由 cfg 键保存，默认值即模组自己的判断；面板也不再显示实时状态行（证据都在日志里）。括号里是 cfg 里的 `段/键`。
 
 ### 2.1 战斗
 
@@ -50,7 +50,8 @@
 **自动战斗**（`Auto/Enabled`，默认关）——只需要控制视角和移动，剩下的交给模组：
 
 - 扳机不用按键就武装（`AutoFire/Enabled` 本身可以是关的）；
-- 选目标不受准星锥角限制（360°），按「离准星最近」排序，所以你看向谁就优先打谁；
+- 在 360° 范围内选目标，同类目标按你设置的准星距离或角色距离排序。
+- **第五幕烛龙战**中优先攻击晶柱旁能打碎的小石头。清掉受击点后，核心可受伤时会成为下一目标。没有可打的晶体时按原规则选择敌人。自动战斗打开后即生效，无需另设按键。普通柱身、连接线和受保护的核心都会跳过。若石头被挡住或超出「最大距离」，移动到能直接射中的位置。
 - 静默自瞄 + 子弹追踪同时生效，两个 FOV 都按 180°；联动开火：子弹能被带到目标上就直接开火；
 - 无扩散、无后坐力、弹道预判、忽略无敌 / 空血、跳过钱龙分身、屏蔽武器吸附、两道可见性检查一起生效；
 - **只在子弹真能打到时开火**：目标被墙挡住、或弱点 / 身体被**盾牌**挡住时不开火（日志 `AUTOFIRE_BLOCKED losBlockedBy=shield:…`）；
@@ -193,7 +194,7 @@ v0.35.0 删掉的面板页：暴力、瞄准、子弹、自动扳机、界面（
 ### 3.1 启动时应该看到
 
 ```
-LOAD          GRAssist loaded v0.51.0 (verified against game build 27663057)
+LOAD          GRAssist loaded v0.51.1 (verified against game build 27663057)
 HOOK_BUILD    ok ... build=27663057 folded=9026 (deny-list active)
 IMGUI_LOAD    dir='…\BepInEx\plugins\GRAssist' ok handle=0x…
 TICK_PATCH    patched 11/11
@@ -227,6 +228,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 | `RECYCLE_CUP` / `RECYCLE_REACH` | `box-open` 仅表示发起操作，`box-result confirmed=1` 表示已读到打开状态。`ready` 和 `restored` 对应通关箱的临时交互范围和恢复 |
 | `RECYCLE_SCROLL` | v0.40.0 回收秘卷：按回收键时每张考虑过的秘卷一行（整个会话最多 120 行）：`id=` `sid=`（秘卷编号）`level=`（掉落等级，2 = 强化版）`grade=`（你拥有的等级：0 没有、1 普通版、2 强化版）`tip=owned|normal-only|unowned`（游戏面板的提示：已拥有 / 已拥有普通版 / 无）`verdict=send|keep reason=`：`ok`、`scroll-unowned`、`scroll-normal-only`、`scroll-can-get`（游戏仍允许拾取）、`scroll-no-recovery`（游戏不允许回收）、`scroll-unreadable`；`ownedOnly=1|0` |
 | `AUTO_COMBAT` | 自动战斗 `on (…)` / `off (…)`；按切换键时 `toggle key=F6 -> on|off` |
+| `ZHULONG_SCAN` / `ZHULONG_TARGET` | 扫描行中 `eligible` 为符合条件、等待视线检查的晶体数，`blocked` 为视线被挡或不可读的数量。切换目标时 `kind=Point` 表示小石头，`kind=Core` 表示核心。日志有频率和总量限制 |
 | `AUTOFIRE` / `AUTOFIRE_WAIT` / `AUTOFIRE_BLOCKED` / `AUTOFIRE_STUCK` | 扳机：按下与松开（含原因、`via=crosshair|silent|track|rage`）/ 等待开火延迟 / 被挡（`losBlockedBy=shield:<标签>/<物体>` 是盾牌，`los-error` 表示检测出错）/ 看门狗强制抬起 |
 | `AUTOFIRE_DUAL` / `DUAL_WIELD` / `DUAL_SHOT` / `SHOT_ITEM` | v0.37.5 獒乌双持：`AUTOFIRE_DUAL press dep= curSid= gameIsFire=`（扳机按下右键）/ `release reason=…`（`dual-ended` 双持结束；`handover=physical` 你按着右键，没有替你抬起）/ `skip reason=physical|off|no-native`（没代按：你自己按着右键 / 开关关了 / 原生 DLL 太旧）；`DUAL_WIELD on|off dep= depSid= curId= curSid= isDoubleShoot=`（每次进出双持一行）；`DUAL_SHOT weapon= hand=main|deputy|other speed= route=`（每次双持里每把枪的第一发，整个会话最多 20 行）；`SHOT_ITEM item= speed= main= dep=`（每把枪第一次记到弹速，最多 20 行） |
 | `AUTOFIRE_SWITCH` | 扳机按住时切枪（不限流，每次切枪最多 5 行）：`release sid=旧->新` / `re-press n= sid= afterMs=` / `done outcome=resumed|not-resumed|expired tries= afterMs=`；重按前的松开是 `AUTOFIRE release reason=weapon-switch-retry` |
@@ -266,7 +268,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 ### 4.1 面板打不开
 
 1. **先查游戏版本。** 游戏更新后，如果模组尚未适配新的构建指纹，就会自动熔断。打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，找到本次启动的 `HOOK_BUILD`。出现 `MISMATCH` 时，面板和功能会全部停用。安装匹配当前游戏版本的模组后再试。
-2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.51.0]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
+2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.51.1]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
 3. **核对面板和按键。** 如果 `HOOK_BUILD ok`，检查 `IMGUI_LOAD … ok`、`IMGUI_ACTIVE … active=True` 和 `MENU_KEY`。把游戏窗口切回前台，按设置中的菜单键或备用键。默认是 Home 和 F7。
 
 ### 4.2 闪退

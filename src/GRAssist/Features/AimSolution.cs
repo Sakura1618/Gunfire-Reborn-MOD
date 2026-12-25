@@ -163,6 +163,7 @@ internal sealed class AimSolution
     public const float MaxFlight = 1.0f;
 
     public bool Valid;
+    public ZhuLongTargets.Kind Objective;
     public int TargetId = -1;
     public NewPlayerObject Obj;
     public IntPtr ObjPtr;
@@ -190,11 +191,13 @@ internal sealed class AimSolution
     public float LeadMs;
     public float MaxLeadDeg;
 
-    public bool Fresh(float now) => Valid && TargetId >= 0 && now - SampleTime <= Ttl && Epoch == Plugin.LevelEpoch;
+    public bool Fresh(float now) => Valid && TargetId >= 0 && now - SampleTime <= Ttl &&
+        Epoch == Plugin.LevelEpoch && (Objective == ZhuLongTargets.Kind.None || Eff.Auto);
 
     public void Clear()
     {
         Valid = false;
+        Objective = ZhuLongTargets.Kind.None;
         TargetId = -1;
         Obj = null;
         ObjPtr = IntPtr.Zero;

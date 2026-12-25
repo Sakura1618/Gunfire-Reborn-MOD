@@ -682,7 +682,8 @@ internal static class Settings
             "are in force - as an OVERRIDE (Core/Eff.cs): none of their own keys is written, so turning this off puts every " +
             "one of them back to its own value. The camera pull (拉枪) still only runs while its own bind is held. A shot " +
             "is only fired at a target the shot can reach (range / cover / shield rules of the trigger). Default OFF. " +
-            "Logged AUTO_COMBAT on|off and AUTOFIRE press via=..");
+            "Against Zhulong it prioritizes visible crystal nodes, then the vulnerable core. " +
+            "Logged AUTO_COMBAT on|off, AUTOFIRE press, ZHULONG_SCAN and ZHULONG_TARGET.");
         AutoCombatKey = cfg.Bind("Auto", "ToggleKey", "F6",
             "v0.35.0: keyboard key that switches 自动战斗 on/off in game (UnityEngine.KeyCode name, captured from the " +
             "panel; mouse buttons are refused). Empty = no key, the panel switch only. Default F6.");

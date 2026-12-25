@@ -1,6 +1,8 @@
 # GRAssist
 
-GRAssist 是《枪火重生》的 Windows x64 辅助模组。**v0.51.0** 适配 Steam build **27663057**。
+GRAssist 是《枪火重生》的 Windows x64 辅助模组。**v0.51.1** 适配 Steam build **27663057**。
+
+**Home → 战斗 → 自动战斗**（默认切换键 **F6**）已支持第五幕烛龙战。进入烛龙之境后，优先攻击射程内无遮挡的晶柱受击点，也就是柱子旁的小石头。核心解除保护后会自动切换，无需单独设置。
 
 **Home → 杂项 → 地图** 可以开启「工匠连续强化」和「定时回收」。单人局在工匠页面按住 **Shift** 单击目标武器的「强化」，游戏会逐次结算，点击空白处可停止。定时回收默认每 3 秒扫描一次，启用前请核对武器、秘卷和替换金爵的选择。
 
@@ -22,7 +24,7 @@ GRAssist 是《枪火重生》的 Windows x64 辅助模组。**v0.51.0** 适配 
 
 **游戏更新后，如果游戏构建指纹与旧版模组不匹配，GRAssist 会自动熔断。** GRAssist 在加载面板和安装补丁前检查 `GameAssembly.dll` 的构建指纹。指纹不匹配或无法读取时，模组会停用本次会话的面板和辅助功能，按 Home 或备用键都不会打开菜单。这样可以避免旧版补丁作用于错误的游戏地址。
 
-打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.51.0]`。
+打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.51.1]`。
 
 [菜单打不开的排查步骤](docs/user/usage.md#41-面板打不开) · [相关反馈 #2](https://github.com/Sakura1618/Gunfire-Reborn-MOD/issues/2)
 

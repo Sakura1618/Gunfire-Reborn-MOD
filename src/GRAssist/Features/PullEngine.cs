@@ -95,6 +95,9 @@ internal sealed class PullEngine
 
     // v0.6.0 priority / stickiness
     private float _bestScore = float.MaxValue;
+    private ZhuLongTargets.Kind _bestObjective, _curObjective, _targetObjective;
+    private int _crystalLogs, _crystalScans, _crystalErrors, _crystalCursor;
+    private ZhuLongTargets.Scan _crystals;
     private float _bestAngle;
     private bool _bestVisible = true;
     private NewPlayerObject _cur;
@@ -150,6 +153,7 @@ internal sealed class PullEngine
     private float _heroTransNext;
     private readonly List<NewPlayerObject> _dictEnemyCache = new();
     private float _dictCacheNext;
+    private bool _dictArena;
     private int _dictCacheEpoch = -1;
     private const float DictCacheTtl = 0.25f;
     private string _nearestFail = "no-targets";
@@ -177,7 +181,14 @@ internal sealed class PullEngine
     private const int LosCacheMax = 256;       // the cache is cleared wholesale past this size
     private const float LosSamePoint = 0.5f;   // a cached verdict is reused only for (nearly) the same point
 
-    private struct LosEntry { public Vector3 Point; public float Next; public bool Visible; public string Block; }
+    private struct LosEntry
+    {
+        public Vector3 Point;
+        public float Next;
+        public bool Visible;
+        public string Block;
+        public IntPtr CrystalPtr;  // a reused object id cannot reuse a prior node's visibility
+    }
     private readonly Dictionary<int, LosEntry> _losCache = new();
     private int _losCacheEpoch = -1;
 
@@ -192,6 +203,7 @@ internal sealed class PullEngine
         public float D;
         public float Ang;
         public string CheapFail;
+        public ZhuLongTargets.Kind Objective;
     }
     private readonly List<Cand> _pool = new();
     private Vector3 _acqEye, _acqFwd;
@@ -479,6 +491,7 @@ internal sealed class PullEngine
         _nearestDist = float.MaxValue;
         _hasPoint = false;
         _bestScore = float.MaxValue;
+        _bestObjective = _curObjective = ZhuLongTargets.Kind.None;
         _bestAngle = 0f;
         _bestVisible = true;
         _cur = null;
@@ -537,6 +550,11 @@ internal sealed class PullEngine
         _seen.Clear();
         _dedup = 0;
         _pool.Clear();
+        // Normal monster enumeration requires the monster bit. Zhulong adds its
+        // breakable points to the attackable-build list instead, even for a point
+        // attached to an ordinary (non-targetable) pillar.
+        bool arena = ZhuLongTargets.Active;
+        if (arena) GatherCrystals(cfg, eye, fwd, nowA);
         var monsters = NewPlayerManager.GetMonsters();
         if (monsters != null)
         {
@@ -544,7 +562,21 @@ internal sealed class PullEngine
             for (int i = 0; i < monsters.Count; i++)
             {
                 var m = monsters[i];
-                if (m != null) { try { _seen.Add(m.ObjectID); } catch { } }
+                if (m == null) continue;
+                try
+                {
+                    if (arena)
+                    {
+                        if (ZhuLongTargets.IsPillar(m)) continue;
+                        if (ZhuLongTargets.Shape(m.Shape))
+                        {
+                            ConsiderCrystal(m, cfg, eye, fwd, nowA);
+                            continue;
+                        }
+                    }
+                    if (!_seen.Add(m.ObjectID)) continue;
+                }
+                catch { continue; }
                 Consider(m, "monsters", cfg, eye, fwd);
             }
         }
@@ -556,8 +588,9 @@ internal sealed class PullEngine
         var dict = NewPlayerManager.PlayerDict;
         if (dict != null)
         {
-            if (nowA >= _dictCacheNext || _dictCacheEpoch != Plugin.LevelEpoch)
+            if (nowA >= _dictCacheNext || _dictCacheEpoch != Plugin.LevelEpoch || _dictArena != arena)
             {
+                _dictArena = arena;
                 _dictCacheNext = nowA + DictCacheTtl;
                 _dictCacheEpoch = Plugin.LevelEpoch;
                 _dictEnemyCache.Clear();
@@ -565,7 +598,8 @@ internal sealed class PullEngine
                 {
                     var o = kv.Value;
                     if (o == null) continue;
-                    if (EspTables.Classify((int)o.FightType) != EspCategory.Enemy) continue;
+                    if (EspTables.Classify((int)o.FightType) != EspCategory.Enemy &&
+                        !(arena && ZhuLongTargets.Shape(o.Shape))) continue;
                     _dictEnemyCache.Add(o);
                 }
             }
@@ -577,7 +611,18 @@ internal sealed class PullEngine
                 {
                     if (!GameApi.Alive(o)) continue;
                     oid = o.ObjectID;
-                    if (!dict.ContainsKey(oid)) continue;          // left the dictionary since the walk
+                    if (arena)
+                    {
+                        // The previous quarter-second snapshot may still hold a removed node.
+                        if (!dict.TryGetValue(oid, out o) || !GameApi.Alive(o) || ZhuLongTargets.IsPillar(o)) continue;
+                        if (ZhuLongTargets.Shape(o.Shape))
+                        {
+                            ConsiderCrystal(o, cfg, eye, fwd, nowA);
+                            continue;
+                        }
+                        if (EspTables.Classify((int)o.FightType) != EspCategory.Enemy) continue;
+                    }
+                    else if (!dict.ContainsKey(oid)) continue;
                 }
                 catch { continue; }
                 if (!_seen.Add(oid)) { _dedup++; continue; }
@@ -588,12 +633,13 @@ internal sealed class PullEngine
 
         // v0.30.0 (perf): ONE budgeted LOS pass, nearest first, instead of one per candidate in source order.
         ResolveCandidates(cfg);
+        if (arena) LogCrystalScan();
 
         // v0.6.0 sticky target choice: keep the current target unless it is gone or another candidate
         // beats it by SwitchMargin percent. This is what stops snap-switching between two enemies.
         NewPlayerObject chosen;
         string reason;
-        if (_cur != null && _curScore >= 0f)
+        if (KeepCurrentClass())
         {
             float margin = Math.Max(0f, cfg.SwitchMargin) / 100f;
             if (_best == null || _best == _cur || _bestScore > _curScore * (1f - margin))
@@ -635,7 +681,8 @@ internal sealed class PullEngine
         bool cVis = useCur ? _curVisible : _bestVisible;
         float cScore = useCur ? _curScore : _bestScore;
 
-        bool switched = chosen.ObjectID != _targetId;
+        bool switched = chosen.ObjectID != _targetId ||
+            (arena && GameApi.Ptr(chosen) != _sol.ObjPtr);
         if (switched)
         {
             _targetId = chosen.ObjectID;
@@ -662,6 +709,7 @@ internal sealed class PullEngine
         }
 
         _src = cSrc;
+        _targetObjective = useCur ? _curObjective : _bestObjective;
         _targetDist = cDist;
         _targetPoint = cPoint;
         _targetAnchor = cAnchor;
@@ -681,7 +729,7 @@ internal sealed class PullEngine
         // (evidence note §2.6). The duplicate work when Aim/RequireVisibleRay is on is one extra strict
         // check per frame (3 rays + 1 overlap) on the single chosen entity.
         _targetRoot = chosen.gameTrans;
-        _losClear = true;
+        _losClear = _targetObjective == ZhuLongTargets.Kind.None;
         _losBlock = null;
         try
         {
@@ -693,12 +741,13 @@ internal sealed class PullEngine
                     var losEye = losCam.transform.position;
                     // v0.30.0: force=true - the CHOSEN target is never served from the cache and never denied by
                     // the budget; this verdict is what the auto trigger reads.
-                    bool los = LosGate(chosen, losEye, losCam.transform.forward, _targetPoint, true, out _losBlock, out _);
+                    bool los = LosGate(chosen, losEye, losCam.transform.forward, _targetPoint, true, out _losBlock, out _,
+                        _targetObjective != ZhuLongTargets.Kind.None);
                     // v0.32.0 (review #8): the AUTO TRIGGER fails CLOSED. The aim keeps its deliberate fail-open
                     // policy for an unreadable ray (v0.19.0, so 仅可见 never makes the pull useless), but a shot
                     // must never be fired on a verdict nobody could compute: an exception in the LOS gate or a
                     // Physics failure (losUnreadable) now counts as "blocked" for the trigger.
-                    if (Eff.FireVisible)
+                    if (Eff.FireVisible || _targetObjective != ZhuLongTargets.Kind.None)
                     {
                         bool unsure = _losGateErr || _losUnreadable;
                         _losClear = los && !unsure;
@@ -711,8 +760,23 @@ internal sealed class PullEngine
         catch
         {
             // v0.32.0 (review #8): fail CLOSED for the trigger (was _losClear = true, i.e. fire through walls).
-            _losClear = !Eff.FireVisible;
+            _losClear = _targetObjective == ZhuLongTargets.Kind.None && !Eff.FireVisible;
             _losBlock = "los-error";
+        }
+        if (_targetObjective != ZhuLongTargets.Kind.None && !_losClear)
+        {
+            // A blocked final ray must also invalidate steering and silent aim.
+            _hasPoint = false;
+            _targetObj = null;
+            _targetAnchor = default;
+            _targetId = -1;
+            return;
+        }
+        if (switched && _targetObjective != ZhuLongTargets.Kind.None && _crystalLogs < 80 &&
+            Plugin.ShouldLog("ZHULONG_TARGET", 0.25))
+        {
+            _crystalLogs++;
+            Plugin.Heartbeat("ZHULONG_TARGET", $"kind={_targetObjective} id={chosen.ObjectID} shape={chosen.Shape} owner={chosen.playerProp.Owner} point={cKind} dist={cDist:F1}");
         }
     }
 
@@ -745,6 +809,7 @@ internal sealed class PullEngine
         if (EntityPos(_targetObj, out var ep)) _track.Update(ep, now);
 
         s.Valid = true;
+        s.Objective = _targetObjective;
         s.TargetId = _targetId;
         s.Obj = _targetObj;
         s.ObjPtr = ptr;
@@ -795,6 +860,9 @@ internal sealed class PullEngine
         try
         {
             if (!GameApi.Alive(o) || GameApi.Ptr(o) != _sol.ObjPtr) return false;
+            if (_targetObjective != ZhuLongTargets.Kind.None &&
+                (!ZhuLongTargets.Matches(o, _targetObjective) || _targetAnchor.T == null ||
+                 !_targetAnchor.T.gameObject.activeInHierarchy)) return false;
             var pp = o.playerProp;
             if (pp != null && pp.Dead != 0) return false;
             if (IsDecoy(o)) return false;      // v0.36.0: Aim/SkipDecoys switched on while a decoy was chosen
@@ -844,6 +912,74 @@ internal sealed class PullEngine
             return Ballistics.Finite(p);
         }
         catch { return false; }
+    }
+
+    private bool KeepCurrentClass() =>
+        _cur != null && _curScore >= 0f && _curObjective == _bestObjective;
+
+    private void GatherCrystals(Cfg cfg, Vector3 eye, Vector3 fwd, float now)
+    {
+        _crystals = default;
+        try
+        {
+            var list = NewPlayerManager.CanAttackBuildLst;
+            if (list == null) return;
+            _crystals.Buildings = list.Count;
+            for (int i = 0; i < _crystals.Buildings; i++)
+            {
+                var obj = list[i];
+                if (!GameApi.Alive(obj) || !ZhuLongTargets.Shape(obj.Shape)) continue;
+                ConsiderCrystal(obj, cfg, eye, fwd, now);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_crystalErrors < 10 && Plugin.ShouldLog("ZHULONG_ERR", 5))
+            {
+                _crystalErrors++;
+                Plugin.Heartbeat("ZHULONG_ERR", ex.Message);
+            }
+        }
+    }
+
+    private void LogCrystalScan()
+    {
+        if (_crystalScans >= 120 || !Plugin.ShouldLog("ZHULONG_SCAN", 5)) return;
+        _crystalScans++;
+        var v = _crystals;
+        Plugin.Heartbeat("ZHULONG_SCAN",
+            $"builds={v.Buildings} crystals={v.Crystals} eligible={v.Eligible} blocked={v.Blocked} budget={v.Budget} " +
+            $"immune={v.Immune} owner={v.NoOwner} inactive={v.Inactive} stale={v.Stale} noPoint={v.NoPoint} " +
+            $"outside={v.Outside} first={v.FirstSkip ?? "-"} best={_bestObjective} epoch={Plugin.LevelEpoch}");
+    }
+
+    private void ConsiderCrystal(NewPlayerObject obj, Cfg cfg, Vector3 eye, Vector3 fwd, float now)
+    {
+        int id = obj.ObjectID;
+        if (_seen.Contains(id)) return;
+        var kind = ZhuLongTargets.Classify(obj, out string reason);
+        // Leave the id available for a replacement in the other sources this tick.
+        if (reason == "stale" || reason == "unreadable") { _crystals.Skip(reason); return; }
+        _seen.Add(id);
+        _crystals.Crystals++;
+        if (kind == ZhuLongTargets.Kind.None) { _crystals.Skip(reason); return; }
+        if (!ZhuLongTargets.AimAt(obj, kind, now, out var point, out var anchor, out string part))
+        { _crystals.Skip("aim"); return; }
+        var delta = point - eye;
+        float distance = delta.magnitude;
+        if (!float.IsFinite(distance) || distance < 0.01f || distance > cfg.MaxRange)
+        { _crystals.Skip("range"); return; }
+        float angle = Vector3.Angle(fwd, delta);
+        if (!float.IsFinite(angle) || (!cfg.SelectAll && angle > cfg.ConeDegrees))
+        { _crystals.Skip("cone"); return; }
+        _crystals.Eligible++;
+        _cands++;
+        _pool.Add(new Cand
+        {
+            O = obj, P = point, A = anchor, Kind = part, D = distance, Ang = angle,
+            Src = kind == ZhuLongTargets.Kind.Point ? "zhulong-point" : "zhulong-core",
+            Objective = kind
+        });
     }
 
     private bool _losGateErr;   // v0.32.0 (review #8): the last LosGate call threw (aim: fail-open, trigger: blocked)
@@ -1070,18 +1206,61 @@ internal sealed class PullEngine
     private void ResolveCandidates(Cfg cfg)
     {
         if (_pool.Count == 0) return;
-        try { _pool.Sort(static (a, b) => a.D.CompareTo(b.D)); } catch { }
+        // Reserve the first visibility checks for active objectives, with the nearest
+        // one first. Blocked objectives fall through to normal targets.
+        _pool.Sort(static (a, b) => a.Objective != b.Objective
+            ? ((int)b.Objective).CompareTo((int)a.Objective) : a.D.CompareTo(b.D));
+
+        // Nearby blocked nodes must not exhaust every pass. Keep the closest few
+        // and the current node first, then rotate the rest. Reserve a check for
+        // each lower tier present, so a protected arena still allows normal combat.
+        int pointLimit = LosBudget, coreLimit = LosBudget;
+        int fixedCount = 0, rotating = 0, start = 0;
+        if (_pool.Count > LosBudget && _pool[0].Objective != ZhuLongTargets.Kind.None)
+        {
+            int points = 0, current = -1;
+            while (points < _pool.Count && _pool[points].Objective == ZhuLongTargets.Kind.Point)
+            {
+                if (_pool[points].O.ObjectID == _targetId) current = points;
+                points++;
+            }
+            if (_pool[^1].Objective == ZhuLongTargets.Kind.None) coreLimit--;
+            pointLimit = coreLimit;
+            if (points < _pool.Count && _pool[points].Objective == ZhuLongTargets.Kind.Core) pointLimit--;
+            if (points > pointLimit)
+            {
+                fixedCount = 6;
+                if (current >= fixedCount)
+                {
+                    (_pool[fixedCount], _pool[current]) = (_pool[current], _pool[fixedCount]);
+                    fixedCount++;
+                }
+                rotating = points - fixedCount;
+                start = _crystalCursor % rotating;
+                _crystalCursor = (start + pointLimit - fixedCount) % rotating;
+            }
+        }
 
         for (int i = 0; i < _pool.Count; i++)
         {
-            var c = _pool[i];
+            int index = i >= fixedCount && i < fixedCount + rotating
+                ? fixedCount + (start + i - fixedCount) % rotating : i;
+            var c = _pool[index];
             string fail = c.CheapFail;
             bool visible = true;
-            if (fail == null && cfg.RequireVisibleRay)
+            if (fail == null && (cfg.RequireVisibleRay || c.Objective != ZhuLongTargets.Kind.None))
             {
-                bool vis = LosGate(c.O, _acqEye, _acqFwd, c.P, false, out var block, out var denied);
+                int limit = c.Objective == ZhuLongTargets.Kind.Point ? pointLimit
+                    : c.Objective == ZhuLongTargets.Kind.Core ? coreLimit : LosBudget;
+                bool vis = LosGate(c.O, _acqEye, _acqFwd, c.P, false, out var block, out var denied,
+                    c.Objective != ZhuLongTargets.Kind.None, limit);
                 if (denied) fail = "budget";
                 else if (!vis) { fail = "los"; visible = false; _losBlockedBy ??= block; }
+                if (c.Objective != ZhuLongTargets.Kind.None)
+                {
+                    if (denied) _crystals.Budget++;
+                    else if (!vis) _crystals.Blocked++;
+                }
             }
 
             if (c.D < _nearestDist)
@@ -1108,12 +1287,14 @@ internal sealed class PullEngine
             if (c.O.ObjectID == _targetId)
             {
                 _cur = c.O; _curScore = score; _curFail = null;
+                _curObjective = c.Objective;
                 _curDist = c.D; _curPoint = c.P; _curAnchor = c.A; _curKind = c.Kind; _curSrc = c.Src;
                 _curAngle = c.Ang; _curVisible = visible;
             }
 
-            if (score < _bestScore)
+            if (c.Objective > _bestObjective || (c.Objective == _bestObjective && score < _bestScore))
             {
+                _bestObjective = c.Objective;
                 _best = c.O; _bestDist = c.D; _bestPoint = c.P; _bestAnchor = c.A; _bestKind = c.Kind; _bestKindSrc = c.Src;
                 _bestScore = score; _bestAngle = c.Ang; _bestVisible = visible;
             }
@@ -1126,20 +1307,21 @@ internal sealed class PullEngine
     /// while the point is within <see cref="LosSamePoint"/> of the cached one), and at most
     /// <see cref="LosBudget"/> REAL checks are made per tick. `force` = bypass cache AND budget: the chosen
     /// target's per-tick check in <see cref="Acquire"/> uses it, because that verdict feeds the auto trigger.
-    /// `denied` reports "budget exhausted" separately from "blocked". Any exception fails OPEN, exactly like
-    /// the old inline call (a broken ray must not silently disable the aim).
+    /// `denied` reports "budget exhausted" separately from "blocked". An unreadable ray
+    /// excludes a crystal. Ordinary aim retains its previous exception policy.
     /// </summary>
     private bool LosGate(NewPlayerObject o, Vector3 eye, Vector3 fwd, Vector3 point, bool force,
-                         out string block, out bool denied)
+                         out string block, out bool denied, bool crystal = false, int limit = LosBudget)
     {
         block = null; denied = false;
         int id = 0;
         try { id = o.ObjectID; } catch { }
         float now = Time.realtimeSinceStartup;
 
+        IntPtr crystalPtr = crystal ? GameApi.Ptr(o) : IntPtr.Zero;
         if (!force && id != 0)
         {
-            if (_losCache.TryGetValue(id, out var e) && now < e.Next &&
+            if (_losCache.TryGetValue(id, out var e) && e.CrystalPtr == crystalPtr && now < e.Next &&
                 Vector3.Distance(e.Point, point) <= LosSamePoint)
             {
                 _losCacheHit++;
@@ -1147,12 +1329,13 @@ internal sealed class PullEngine
                 return e.Visible;
             }
         }
-        if (!force && _losBudgetUsed >= LosBudget) { denied = true; block = "budget"; return false; }
+        if (!force && _losBudgetUsed >= limit) { denied = true; block = "budget"; return false; }
 
         bool vis;
         _losGateErr = false;
-        try { vis = Visible(eye, fwd, point, _heroTrans, o.gameTrans, o, out block); }
+        try { vis = Visible(eye, fwd, point, _heroTrans, o.gameTrans, crystal ? null : o, out block); }
         catch { vis = true; block = null; _losGateErr = true; }   // the AIM stays fail-open; the trigger reads _losGateErr
+        if (crystal && (_losGateErr || _losUnreadable)) { vis = false; block = "crystal-unreadable"; }
         if (!force) _losBudgetUsed++;
 
         if (id != 0)
@@ -1160,7 +1343,7 @@ internal sealed class PullEngine
             try
             {
                 if (_losCache.Count >= LosCacheMax) _losCache.Clear();
-                _losCache[id] = new LosEntry { Point = point, Next = now + LosTtl, Visible = vis, Block = block };
+                _losCache[id] = new LosEntry { Point = point, Next = now + LosTtl, Visible = vis, Block = block, CrystalPtr = crystalPtr };
             }
             catch { }
         }
@@ -3211,6 +3394,8 @@ internal sealed class PullEngine
         // low torso point, so a head that clears cover cannot make a body behind it "visible".
         int n = 0;
         _pts[n].Label = "aim"; _pts[n].To = to; n++;
+        // A floating point has no humanoid feet. Keep the strict blocker/shield test
+        // on its actual anchor, without sampling the unrelated column below it.
         if (target != null && StrictSamples() && BodyCentre(target, out var centre, out var half))
         {
             _pts[n].Label = "center"; _pts[n].To = centre; n++;

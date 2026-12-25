@@ -1,6 +1,6 @@
 # GRAssist for Gunfire Reborn
 
-**v0.51.0 · Windows x64 · Steam build 27663057**
+**v0.51.1 · Windows x64 · Steam build 27663057**
 
 Press **Home** to open the panel. Select **English** at the top, next to the menu key. The four tabs now read **Combat**, **Visuals**, **Skills** and **Misc**. Click **中文** in the same place to switch back. The panel remembers your choice and keeps the current tab open.
 
@@ -27,6 +27,12 @@ For a source build, see the [build instructions](install.md).
 | Misc | Movement, pickup, recycling, scroll hints, cutscenes, HUD and key bindings. With **Damage analysis** on, expand **Damage breakdown** or **Build details**. |
 
 In third person, world labels, boxes, bones and aiming marks use the active camera. Shops hide those markers.
+
+## Zhulong in Act 5
+
+Enable **Combat → Auto combat** or use **F6** (default). In the Realm of Zhulong, the mod targets the small breakable crystals around the pillars first, then the exposed core. If no crystal is available, it resumes normal enemy selection. Pillar shafts and links are ignored. Move into range and keep a clear line of fire. No separate setting is needed.
+
+The log records candidate counts under `ZHULONG_SCAN`. A `ZHULONG_TARGET` line with `kind=Point` identifies a crystal node and `kind=Core` identifies the core.
 
 ## Craftsman and timed recycling
 
@@ -57,6 +63,6 @@ Language = en
 - `zh` is the default. `en` selects English. If the Chinese font is unavailable, the panel uses English until a compatible font loads. Your saved preference stays intact.
 - The language setting covers the panel, tooltips, units, HUD, overlay categories and mod-generated hints. Names and descriptions supplied by the game follow the game's language. Diagnostic reports and configuration comments may contain Chinese.
 - English damage values use decimal units. For example, **1.5M** means 1,500,000 and **2.5B** means 2,500,000,000.
-- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.51.0]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
+- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.51.1]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
 
 [Configuration reference](config-reference.md) · [中文使用手册](usage.md)

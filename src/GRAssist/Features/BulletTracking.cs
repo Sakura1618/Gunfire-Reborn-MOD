@@ -68,6 +68,7 @@ internal static class BulletTracking
         public int TargetId;
         public IntPtr ObjPtr;
         public NewPlayerObject Obj;
+        public ZhuLongTargets.Kind Objective;
         public AimAnchor Anchor;
         public Vector3 Point;
         public Vector3 Vel;
@@ -320,6 +321,7 @@ internal static class BulletTracking
         b.TargetId = sol.TargetId;
         b.ObjPtr = sol.ObjPtr;
         b.Obj = sol.Obj;
+        b.Objective = sol.Objective;
         b.Anchor = sol.Anchor;
         b.Point = live;
         b.Vel = sol.Velocity;
@@ -335,6 +337,8 @@ internal static class BulletTracking
     private static bool TargetAlive(ref Bind b, AimSolution sol, float now)
     {
         if (b.Epoch != Plugin.LevelEpoch) return false;
+        if (b.Objective != ZhuLongTargets.Kind.None && (!Eff.Auto || sol == null ||
+            !sol.Fresh(now) || sol.TargetId != b.TargetId || sol.ObjPtr != b.ObjPtr)) return false;
         if (sol != null && sol.Fresh(now) && sol.TargetId == b.TargetId && sol.ObjPtr == b.ObjPtr) return true;
         try
         {
