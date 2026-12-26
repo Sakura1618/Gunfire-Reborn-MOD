@@ -1,6 +1,6 @@
 # 安装、构建与回滚
 
-GRAssist **v0.52.2** 适配 Windows x64 上的《枪火重生》Steam build **27663057**。
+GRAssist **v0.52.3** 适配 Windows x64 上的《枪火重生》Steam build **27663057**。
 
 **English** · [Installation and language settings](usage.en.md)
 
@@ -43,6 +43,6 @@ dotnet build .\src\GRAssist\GRAssist.csproj -c Release
 
 从旧版本升级时保留 `BepInEx/config/gra.assist.cfg`。已有总开关和快捷键会继续使用。安装后进入单人关卡，按 **Home → 战斗** 检查总开关。「子弹瞬击」和「杂项 → 飞行」初始都关闭。飞行每次启动会解除，速度、穿墙偏好和按键会保留。查看日志中的 `FLIGHT_PATCH`、`TRACK_PATCH` 和 `INSTANT_TRACE_PATCH`，绑定成功时三行都应显示 `1/1`。
 
-打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.52.2]`。
+打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，在当前会话中查找 `HOOK_BUILD`。看到 `MISMATCH` 时，请等待或安装与当前 Steam build 匹配的版本。重新解压同一旧版无法解除熔断。看到 `ok` 时，请检查按键设置和解压目录。若没有模组日志，先在 `BepInEx/LogOutput.log` 中查找 `Loading [GRAssist 0.52.3]`。
 
 当前适配状态见 [BuildInfo.cs](../../src/GRAssist/Core/BuildInfo.cs)。

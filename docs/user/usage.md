@@ -1,6 +1,6 @@
 # GRAssist 使用手册
 
-适用模组版本 **v0.52.2**，游戏 build **27663057**。
+适用模组版本 **v0.52.3**，游戏 build **27663057**。
 
 这份手册只写**当前版本**能用的东西：
 - 完整配置键表（自动生成）：[config-reference.md](config-reference.md)——面板上没有的细调参数都在这里，默认值就是模组自己的判断
@@ -154,7 +154,7 @@ v0.35.0 删除了「一键狂暴 / 一键还原」（自动战斗不改写开关
     暂停、窗口不在前台、打开模组菜单或商店、死亡、换关时不动作。
   - **地上的秘卷**（折叠栏，秘卷标注开着时出现）：列出地图上每张秘卷的评价、灵气连接和自动丢弃会怎么处理（会丢弃 / 保留 + 原因）。每行的按钮：**丢弃**（加进丢弃名单，以后遇到同一张都丢）、**保留**（加进保留名单）、**移出名单**。名单也可以直接在 `gra.assist.cfg` 里写秘卷编号（逗号分隔）。
   - 日志：`SCROLL_HINT`（候选变化时一行：来源、每个候选的编号 / 名字 / 等级 / 评价 / 对应怪物秘卷；启用过的面板名 `panel name=… kind=…`）、`RECYCLE_AUTO`（每张考虑过的秘卷一行：`sid= name= level= grade= rate= verdict=send|keep reason=`）、`RECYCLE start mode=auto …` / `RECYCLE done … mode=auto`、`SCROLL_LIST`（名单变化）。
-- **回收替换金爵**（`Misc/RecycleGoldenCups`，默认关）。在单人局中，按回收键或启用定时回收后，会从远处尝试打开已经解锁的通关金爵宝箱。第一次未确认会再试一次，随后等待或靠近重试。只回收需要替换现有觉醒的金爵。普通、限定、稀有金爵和仍然锁定的箱子都会保留。
+- **回收替换金爵**（`Misc/RecycleGoldenCups`，默认关）。在单人局中，按回收键或启用定时回收后，会从远处尝试打开已经解锁的通关金爵宝箱。只勾选「回收替换金爵」不会启动定时器。要自动开箱，请同时勾选「定时回收」。如需保留地面武器，请取消「定时回收武器」。第一次未确认会再试一次，随后等待或靠近重试。只回收需要替换现有觉醒的金爵。普通、限定、稀有金爵和仍然锁定的箱子都会保留。
 - **开火时可互动**（v0.37.7，地图组，`Misc/InteractWhileFiring`，默认关）：游戏在你开火时（包括自动扳机、自动战斗替你开火）会把所有互动提示藏起来——按 F 开宝箱、找商人、捡地上的掉落物、捡夜姬丸关的炮弹都没反应，长按 Z 回收武器 / 秘卷也会被打断，停火后还要等约 1 秒提示才回来。打开后开着枪也能照常按 F、长按 Z 不会被开火打断。只改游戏里「正在开火所以藏起提示」这一个标记，别的不动：**开镜**（按住右键瞄准）、打开面板、钩索、技能明确禁止互动时，提示照样会藏起来。关掉、出关、死亡时恢复游戏原样。日志 `INTERACT_FIRE_PATCH`、`INTERACT_FIRE`。
 - **自动激活妖气掉落物**（v0.39.0，地图组，`Misc/DemonDropAutoTrigger`，默认关）+ **妖气激活距离**（`Misc/DemonDropRadius`，0–200 米，0 = 全图，默认 0）：妖气掉落物（「妖气掉落物」「普通妖气掉落物」）平时要走到它 6 米内（带品质的 8 米）才会爆出精魄和其它物品。打开后，激活距离内的妖气掉落物落地约 1 秒后就自动爆开，不用走过去。做法是在游戏自己每 0.2 秒一次的距离检测之前把这个掉落物的检测距离改大，判定、发拾取、只触发一次、死亡 / 暂停时不触发，全是游戏自己的；触发后立即改回原值。距离设得比 6 / 8 米还小时按游戏原值。关掉、换关、死亡时，还没爆开的恢复原来的距离。爆出来的精魄等物品落在掉落物原地，要靠走过去或「吸取范围」拿。2026-11-01 实机：远处（最远 34 米）触发的全部被服务器收下（`taken`，约 1 秒）。兜底仍保留：如果某个妖气掉落物远处触发后 5 秒还在原地，模组会按游戏自己的方式让它恢复检测，并且这一个不再远程触发——走到它身边照常触发（日志 `DEMON_DROP rearm`）。日志 `DEMON_DROP_PATCH`、`DEMON_DROP`、`DEMON_DROP_REVERT`。
 - **自动炮弹**（v0.43.0，地图组，`Misc/AutoCannon`，默认关）：夜姬丸关卡里，它的无敌屏障只能用火炮打破，平时要先走过去按 F 捡起炮弹，再走到火炮旁按 F 装弹。打开后：手上没有炮弹时，地图上的炮弹会**不论距离**被替你捡起（调游戏按 F 拾取时执行的同一个函数，拾取规则仍由游戏判断）；手上有炮弹时，火炮会被替你装弹（发游戏按 F 时的同一个消息 `s2cnpc.C2GSNPCInteract`，只是不做客户端的距离检查）。v0.44.1 起：远处装弹在一关里失败 2 次后（实测 28.5 m 无效、6.4 m 有效），改为你一走进火炮自己的交互距离就替你装，不用按 F。只在地图上有火炮的关卡里动作；暂停、窗口不在前台、过场、打开面板 / 商店、死亡时不动作。每颗炮弹拾取最多试 5 次；装弹每颗炮弹远、近各最多 5 次，间隔 1.5 秒。不加钩子，不写游戏状态，关掉即停。远距离拾取已实测有效（约 25 m）。日志 `AUTO_CANNON`。
@@ -221,7 +221,7 @@ v0.35.0 删掉的面板页：暴力、瞄准、子弹、自动扳机、界面（
 ### 3.1 启动时应该看到
 
 ```
-LOAD          GRAssist loaded v0.52.2 (verified against game build 27663057)
+LOAD          GRAssist loaded v0.52.3 (verified against game build 27663057)
 HOOK_BUILD    ok ... build=27663057 folded=9026 (deny-list active)
 IMGUI_LOAD    dir='…\BepInEx\plugins\GRAssist' ok handle=0x…
 TICK_PATCH    patched 11/11
@@ -260,7 +260,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 | `ESP_CAMERA_PATCH` / `ESP_CAMERA` | 第三人称跟随相机更新后应见 `route=tps-boom`。`tps-fallback` 表示使用当前视图回退 |
 | `SMITH_PATCH` / `SMITH` / `SMITH_BUY` | 强化钩子、选中的左右槽位、武器编号、实际升级幅度、当前铜币和停止原因 |
 | `RECYCLE` / `RECYCLE_SEND` | `mode=timer` 为定时批次，`mode=key` 为按键批次。`confirmed` 和 `unconfirmed` 记录已消失和未确认的数量 |
-| `RECYCLE_CUP` / `RECYCLE_REACH` | `box-open` 仅表示发起操作，`box-result confirmed=1` 表示已读到打开状态。`ready` 和 `restored` 对应通关箱的临时交互范围和恢复 |
+| `RECYCLE_CUP` / `RECYCLE_REACH` | `box-open` 仅表示发起操作，`box-result confirmed=1` 表示已读到打开状态。`ready` 和 `restored` 表示通关箱的临时距离设置已经准备好或已恢复。成功以 `confirmed=1` 为准 |
 | `RECYCLE_SCROLL` | v0.40.0 回收秘卷：按回收键时每张考虑过的秘卷一行（整个会话最多 120 行）：`id=` `sid=`（秘卷编号）`level=`（掉落等级，2 = 强化版）`grade=`（你拥有的等级：0 没有、1 普通版、2 强化版）`tip=owned|normal-only|unowned`（游戏面板的提示：已拥有 / 已拥有普通版 / 无）`verdict=send|keep reason=`：`ok`、`scroll-unowned`、`scroll-normal-only`、`scroll-can-get`（游戏仍允许拾取）、`scroll-no-recovery`（游戏不允许回收）、`scroll-unreadable`；`ownedOnly=1|0` |
 | `AUTO_COMBAT` | 自动战斗 `on (…)` / `off (…)`；按切换键时 `toggle key=F6 -> on|off` |
 | `ZHULONG_SCAN` / `ZHULONG_TARGET` | 扫描行中 `eligible` 为符合条件、等待视线检查的晶体数，`blocked` 为视线被挡或不可读的数量。切换目标时 `kind=Point` 表示小石头，`kind=Core` 表示核心。日志有频率和总量限制 |
@@ -305,7 +305,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 ### 4.1 面板打不开
 
 1. **先查游戏版本。** 游戏更新后，如果模组尚未适配新的构建指纹，就会自动熔断。打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，找到本次启动的 `HOOK_BUILD`。出现 `MISMATCH` 时，面板和功能会全部停用。安装匹配当前游戏版本的模组后再试。
-2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.52.2]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
+2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.52.3]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
 3. **核对面板和按键。** 如果 `HOOK_BUILD ok`，检查 `IMGUI_LOAD … ok`、`IMGUI_ACTIVE … active=True` 和 `MENU_KEY`。把游戏窗口切回前台，按设置中的菜单键或备用键。默认是 Home 和 F7。
 
 ### 4.2 闪退

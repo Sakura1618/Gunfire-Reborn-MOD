@@ -8,7 +8,7 @@ namespace GRAssist;
 /// </summary>
 internal static class BuildInfo
 {
-    public const string Version = "0.52.2";
+    public const string Version = "0.52.3";
 
     /// <summary>The Steam build (appid 1217060) every RVA, offset and API line reference in this source tree is
     /// verified against. HookGuard compares the running GameAssembly.dll with <see cref="FoldedStubs"/>' fingerprint,

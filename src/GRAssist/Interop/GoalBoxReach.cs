@@ -8,11 +8,12 @@ namespace GRAssist;
 internal static partial class LocalLogic
 {
     // The original connection, scene, ownership, lock and level-goal checks stay in the game.
-    // Only CLevelGoalBoxNpc receives a temporary radius, never CNPC or CBoxNPC.
+    // InitNPCData sets a radius on the instance. Overriding its class radius is ineffective.
+    // Only the level-goal subclass gets a temporary distance policy (goal-box-0523-evidence.md).
     internal static class GoalBox
     {
         internal enum State { Waiting, Ready, Unavailable }
-        private const string Radius = "m_InteractDis";
+        private const string DistanceCheck = "m_CheckInteractDistance";
         private const int TypeType = 0xD7B750, TypeSet = 0x466930;
         private const string SetterHash = "7E1DA1893FA3F3172D99E519AE43EFD1DF541EAB9F6DAC2DB3659CE608C543E1";
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -142,10 +143,10 @@ internal static partial class LocalLogic
             {
                 if (goal != _owner) return "class-changed";
                 // A value replaced by the game or another mod is not ours to remove.
-                if (Lookup(own, Radius, out var key) == _value)
+                if (Lookup(own, DistanceCheck, out var key) == _value)
                 {
                     if (id != 0 && _activeId == id) return "ready";
-                    if (_set(goal, key, IntPtr.Zero) != 0 || Lookup(own, Radius, out _) != IntPtr.Zero)
+                    if (_set(goal, key, IntPtr.Zero) != 0 || Lookup(own, DistanceCheck, out _) != IntPtr.Zero)
                         return "restore-retry";
                 }
                 _activeId = 0;
@@ -158,21 +159,25 @@ internal static partial class LocalLogic
             if (box == IntPtr.Zero || npc == IntPtr.Zero || Ptr(goal, 256) != box || Ptr(box, 256) != npc)
                 return "base-layout";
             IntPtr parent = Ptr(box, 264), root = Ptr(npc, 264);
+            // The interpreter owns all three objects. Use its exact booleans, with no
+            // allocation or edits to builtins, shared base classes or per-box fields.
+            IntPtr builtins = Ptr(interp, 40);
+            IntPtr boolean = Lookup(builtins, "bool", out _);
+            IntPtr on = Lookup(builtins, "True", out _), off = Lookup(builtins, "False", out _);
+            if (!Is(boolean, TypeType) || Ptr(on, 8) != boolean || Ptr(off, 8) != boolean ||
+                Marshal.ReadInt64(on, 16) != 1 || Marshal.ReadInt64(off, 16) != 0) return "booleans";
             if (!Is(Lookup(parent, "BoxModelOpen", out _), FunctionType) ||
                 !Is(Lookup(root, "ValidInteract", out _), FunctionType) ||
-                !NumberIs(Lookup(root, Radius, out var attr), 5) ||
-                Lookup(parent, Radius, out _) != IntPtr.Zero || Lookup(own, Radius, out _) != IntPtr.Zero)
+                !NumberIs(Lookup(root, "m_InteractDis", out _), 5) ||
+                Lookup(root, "m_CheckInteractScene", out _) != on ||
+                Lookup(root, DistanceCheck, out var attr) != on || attr == IntPtr.Zero ||
+                Lookup(parent, DistanceCheck, out _) != IntPtr.Zero || Lookup(own, DistanceCheck, out _) != IntPtr.Zero ||
+                Lookup(parent, "m_InteractDis", out _) != IntPtr.Zero || Lookup(own, "m_InteractDis", out _) != IntPtr.Zero)
                 return "nonstandard";
-            // Borrow an existing immutable Python integer; no edits to its value or to the
-            // module it came from. The type setter holds/releases the reference itself.
-            IntPtr constants = Lookup(modules, "cl_formula", out _);
-            if (!Is(constants, ModuleType)) return "constants";
-            IntPtr metres = Lookup(Ptr(constants, 16), "DAM_TYPE_NORMAL", out _);
-            if (!NumberIs(metres, 2048)) return "integer";
-            if (_set(goal, attr, metres) != 0) return "assign";
+            if (_set(goal, attr, off) != 0) return "assign";
             _owner = goal;
-            _value = metres;
-            if (Lookup(own, Radius, out _) != metres) return "readback";
+            _value = off;
+            if (Lookup(own, DistanceCheck, out _) != off) return "readback";
             _activeId = id;
             return "ready";
         }
