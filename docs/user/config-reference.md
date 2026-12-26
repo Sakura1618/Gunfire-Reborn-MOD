@@ -1,7 +1,7 @@
 # GRAssist 配置键参考（自动生成）
 
 > **不要手改本文件** —— 根据 `src/GRAssist/Core/Settings.cs` 的配置声明生成。
-> 版本 v0.52.3 · 配置 schema `0.35.0` · 共 174 个键 · 文件 `BepInEx\config\gra.assist.cfg`（运行中改动 ≤1 s 内热重载）。
+> 版本 v0.53.0 · 配置 schema `0.35.0` · 共 174 个键 · 文件 `BepInEx\config\gra.assist.cfg`（运行中改动 ≤1 s 内热重载）。
 > 说明列是代码里的原始描述（英文为主，含版本来历）；面板上的中文名见 [usage.md](usage.md)。
 
 | 段 | 键 | 默认值 | 说明 |
@@ -17,7 +17,7 @@
 | Aim | `HardMaxDegPerSec` | `180` | Hard-lock cap in degrees/second (0-180). |
 | Aim | `Hitbox` | `"Auto"` | Where to aim: Weak (the weak spot; v0.36.4: a monster WITHOUT a usable weak spot - e.g. the tiny one-hit critters - is aimed at its body centre instead of never being selected), Body (hitbox centre via OCBodysPart.GetCenterTrans), Auto (weak spot when it is reachable and within a small angle, else the body centre). 弱点 / 全身 / 自动. |
 | Aim | `IgnoreInvincible` | `false` | v0.22.0: 忽略无敌/空血 - the aim, auto trigger, silent aim and bullet tracking skip a candidate that is currently invincible or whose blood bar is already empty (不朽倒计时 / 延时退场 / Boss 阶段无敌 / HP 已空). Not skipped: 守护 shield/armour monsters (v0.25.0/v0.28.0), the 哨子 summon countdown (v0.23.1), 琉璃屏障 monsters (v0.36.6: the barrier carries the invincible bit until the first hit; v0.37.2: each one gets ONE shot, then is held back until the game shows the hit landed and its short immunity is over - an unconfirmed shot is retried; v0.37.3: decided by the barrier states 1210 / 1209 alone, whatever the invincible bit or shield say) and the 精英飞鸟骑士 flight-rage countdown (v0.36.7, state 7166: only the undie rule is lifted). Always skipped, shield or not: 沉睡石像 petrified monsters (v0.36.9, state 7942, the game's own IsPetrochemical). Skipped beyond 15 m of the hero: 抵近射击 / 刀尖舔血 monsters (v0.37.1, state 33163 - hits from beyond 16 m deal 1 damage). Pure read: no game state is written and ESP/outline drawing is unaffected. Logged TARGET_SKIP reason=..., WUDI_STATES, GLASS_SHOT, STONE_STATE and STATE_CENSUS. |
-| Aim | `InstantHit` | `false` | Solo only. Resolve supported shots against an exposed weak spot immediately. Other shots use normal travel. Default off. |
+| Aim | `InstantHit` | `false` | Solo only. Send supported shots toward exposed weak spots, shorten clear projectile travel and guide beams at their normal tick rate. Default off. See INSTANT_HIT. |
 | Aim | `LeadMs` | `0` | v0.7.5: OFF by default and NOT RECOMMENDED. A fixed time lead overshoots badly at close range (an adjacent enemy makes the camera circle it), which is why v0.7.4's default of 100 was reverted. 0 = no lead (the v0.7.3 behaviour); only raise it for very fast distant targets. Logged as lead=. |
 | Aim | `LockMode` | `"Soft"` | Soft = gentle magnet (MaxDegPerSec/ConeDegrees); Hard = strong lock (HardMaxDegPerSec/HardConeDegrees). 软锁/强锁. |
 | Aim | `MaxDegPerSec` | `40` | Soft-lock cap in degrees/second (0-180). |

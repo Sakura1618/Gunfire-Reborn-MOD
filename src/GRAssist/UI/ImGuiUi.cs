@@ -118,7 +118,8 @@ internal static class ImGuiUi
     private const string UiCharsV500 = "除己房结算";
     private const string UiCharsV510 = "买供尽购烛龙晶柱受击点核心优先";
     private const string UiCharsV520 = "零限制半径表示全图地面处理距离单独暂未读到灵气信息飞行模式平移下降升控制键允许穿墙空旷位置子弹瞬击支持立即命中可见弱点连跳调整准星前后左右移动结束第三人称拉枪独立于普通射击仅限单人默认关闭";
-    public static readonly string UiChars = "中文" + UiCharsV520 + UiCharsV510 + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
+    private const string UiCharsV530 = "校正逐发物理弹抵达束节奏榴动作贴近保留特殊分裂碰撞照常由游戏决定准备用于判断星环逐风无适用弹体仅副射击路径受阻暂未找到超出射程";
+    public static readonly string UiChars = "中文" + UiCharsV530 + UiCharsV520 + UiCharsV510 + UiCharsV241 + UiCharsV250 + UiCharsV261 + UiCharsV263 + UiCharsV340 + UiCharsV341 + UiCharsV350 + UiCharsV364 + UiCharsV375 + UiCharsV377 + UiCharsV380 + UiCharsV390 + UiCharsV400 + UiCharsV410 + UiCharsV420 + UiCharsV430 + UiCharsV460 + UiCharsV470 + UiCharsV480 + UiCharsV500 +
         "。一三上下不与两严个中为主久么义之也了人仅他以件任优会传位住体何保修候值偏停像先光入全关其具内再写冲准几出击函分" +
         "切判别到制前力加动助匠区半单即原去参反发取变叠只可合名后向否启命响商器回因围固圈在坐垂基增备复多大失头始子字它完" +
         "定宝实宽小就屏属工差已带帧常幕平并库底度延开式弱弹强当录影径微心必志态性总恢意戏或才打扩扳护拉择持按挡换据掉排探" +
@@ -847,8 +848,8 @@ internal static class ImGuiUi
             T("游戏中按这个键开关自动战斗（只能是键盘键）。", "Press this keyboard key in game to toggle auto combat."));
 
         Check(T("子弹瞬击", "Instant hit"), Settings.InstantHit,
-            T("单人模式下，普通射线子弹、熔炉和六方的普通直飞弹可在首帧打向可见弱点。狂鲨榴弹、持续光束、被挡住或无弱点的射击保留原有弹道。状态栏的「刚触发」表示已提交判定。独立于自动战斗，默认关闭。",
-              "Solo only. Supported rounds, including Foundry and standard Hexagon shots, can reach an exposed weak spot on the first check. Grenades, beams and blocked shots keep their usual behavior. Triggered means the game received the collision check. Off by default."));
+            T("仅限单人。射击时优先打向可见弱点。物理弹保留最后一段碰撞，光束按原有节奏结算。星环、逐风和近战挥砍保持原样。刚触发表示模组已处理本次射击，命中由游戏判定。独立于自动战斗，默认关闭。",
+              "Solo only. Aim supported shots at exposed weak spots. Physical rounds keep their final approach and beams keep their damage ticks. Rings, melee swings and weapon 1606 are unchanged. Triggered means a shot was adjusted. The game decides hits. Off by default."));
         Section(T("拉枪", "Aim assist"));
         if (Grid("cb_p", 3))
         {
@@ -1557,11 +1558,20 @@ internal static class ImGuiUi
             });
         if (Plugin.InstantActiveSnapshot)
         {
-            bool applied = InstantHit.RecentlyApplied;
+            var hint = InstantHit.Feedback;
             hud.Add(new HudLine
             {
-                Text = applied ? T("子弹瞬击 · 刚触发", "Instant hit · Triggered") : T("子弹瞬击 · 已就绪", "Instant hit · Ready"),
-                Col = applied ? hot : normal,
+                Text = hint switch
+                {
+                    InstantHit.Hint.Triggered => T("子弹瞬击 · 刚触发", "Instant hit · Triggered"),
+                    InstantHit.Hint.NoProjectile => T("子弹瞬击 · 无适用弹体", "Instant hit · No projectile"),
+                    InstantHit.Hint.Secondary => T("子弹瞬击 · 仅副射击", "Instant hit · Secondary only"),
+                    InstantHit.Hint.Blocked => T("子弹瞬击 · 路径受阻", "Instant hit · Path blocked"),
+                    InstantHit.Hint.NoWeak => T("子弹瞬击 · 未找到弱点", "Instant hit · No exposed weak spot"),
+                    InstantHit.Hint.Range => T("子弹瞬击 · 超出射程", "Instant hit · Out of range"),
+                    _ => T("子弹瞬击 · 已就绪", "Instant hit · Ready")
+                },
+                Col = hint == InstantHit.Hint.Triggered ? hot : normal,
             });
         }
         if (Plugin.AimTargetSnapshot >= 0)

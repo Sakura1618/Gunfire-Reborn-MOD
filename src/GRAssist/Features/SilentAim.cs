@@ -313,9 +313,8 @@ internal static class SilentAim
             if (census) CartoonCensus(cartoon);
             // Preserve the game's near-muzzle contact for HitTargetCtrl. Clearing it here would
             // make a blocked shot look like a fresh, unobstructed round to the instant-hit prefix.
-            if (instant && (cartoon is global::SkillBolt.CCartoonBase first && first.UsePreHit ||
-                cartoon is global::SkillBolt.TraceCartoon trace && trace.UsePreHit ||
-                cartoon is global::SkillBolt.ThrowByPowerCartoon grenade && grenade.UsePreHit)) return;
+            if (instant && InstantHit.HasContact(skill, cartoon)) return;
+            if (instant && InstantHit.TryPointShot(skill, cartoon, cr, ref __result)) return;
             if (!on) { if (watch) PullEngine.NoteShotAlong(cr.origin, cr.direction); return; }
             var sol = Plugin.AimSolutionNow;
             float now = Time.realtimeSinceStartup;
@@ -519,7 +518,7 @@ internal static class NoSpreadGate
         out string why) => TryRangedWeapon(skill, out wid, out _, out sub, out attId, out ctrl, out why);
 
     internal static bool TryRangedWeapon(object skill, out int wid, out int sid, out int sub, out int attId,
-        out bool ctrl, out string why)
+        out bool ctrl, out string why, int instantNode = -1)
     {
         wid = sid = sub = 0;
         if (!IsLocal(skill, out why, out ctrl, out attId)) return false;
@@ -539,7 +538,14 @@ internal static class NoSpreadGate
                 { why = "not-current-foundry"; return false; }
             }
             else if (main != MAIN_TYPE_MAINWEAPON) { why = "not-mainweapon"; return false; }
-            if (sub == SUB_TYPE_CLOSEWEAPON) { why = "melee"; return false; }
+            if (sub == SUB_TYPE_CLOSEWEAPON)
+            {
+                // Only checked ranged nodes emitted by a blade. No melee swing, ammo,
+                // spread or normal aim path passes an instant projectile slot.
+                if (instantNode < 0 || sid is not (1601 or 1602 or 1603 or 1608) ||
+                    InstantRoutes.Resolve(sid, s.SkillID, instantNode) is not (InstantPath.Physical or InstantPath.Trace))
+                { why = "melee"; return false; }
+            }
             return true;
         }
         catch { why = "err"; return false; }

@@ -437,7 +437,7 @@ internal static class Settings
             "writes the SAME yaw our pull wants to write, so the pull is suspended while it is active (logged " +
             "AIM_SKIP reason=game-snap) and resumes the moment ADS is released. Off = the pull always writes.");
         InstantHit = cfg.Bind("Aim", "InstantHit", false,
-            "Solo only. Resolve supported shots against an exposed weak spot immediately. Other shots use normal travel. Default off.");
+            "Solo only. Send supported shots toward exposed weak spots, shorten clear projectile travel and guide beams at their normal tick rate. Default off. See INSTANT_HIT.");
         FlightEnabled = cfg.Bind("Flight", "Enabled", false,
             "Solo flight with level movement, jump to climb and Ctrl to descend. Off by default.");
         FlightKey = cfg.Bind("Flight", "ToggleKey", "F9",

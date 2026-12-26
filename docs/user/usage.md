@@ -1,6 +1,6 @@
 # GRAssist 使用手册
 
-适用模组版本 **v0.52.3**，游戏 build **27663057**。
+适用模组版本 **v0.53.0**，游戏 build **27663057**。
 
 这份手册只写**当前版本**能用的东西：
 - 完整配置键表（自动生成）：[config-reference.md](config-reference.md)——面板上没有的细调参数都在这里，默认值就是模组自己的判断
@@ -43,13 +43,14 @@
 
 ### 2.1 战斗
 
-**子弹瞬击**（`Aim/InstantHit`）默认关闭，仅限单人。可手动射击，也可以与自动战斗一起使用。它让支持的主武器子弹在第一次检测时就能到达当前敌人的真实弱点。角色留在原地。原版仍决定碰撞、穿透、射程、伤害和弱点收益。
+**子弹瞬击**（`Aim/InstantHit`）默认关闭，仅限单人。按 **Home → 战斗 → 子弹瞬击** 开启，手动射击和自动战斗都能用。角色留在原地。升级会保留已有选项，无需逐把开启。
 
-- 状态栏显示「**已就绪**」时，模组正在等待符合条件的射击。每次提交瞬击后显示「**刚触发**」半秒。是否命中及伤害以游戏为准。
-- 普通射线弹包括熔炉、手术刀、幻道等武器的常规射击。六方使用独立的追踪弹，仅在当前手持、首次直飞、单次命中预算和无遮挡时尝试瞬击，其他情况继续原生追踪。武器副射击、铭刻与特殊弹种可能走不同路径。
-- 狂鲨的榴弹仍按原版飞行、碰撞、反弹和爆炸，持续光束也保持原版行为。这些武器仍可使用适用的静默瞄准。弹道辅助不会强制产生弱点伤害。
+- [逐武器支持表](instant-hit.md) 列出了正式武器表中的 77 把武器。75 把至少有一种适用的射击。星环和逐风没有可单独处理的弹体。望潮、摧妖、流光、鸩鬼只有特定副射击适用。
+- 射线和追踪弹优先在首步抵达弱点。双菱裂分段加速，碎珏保留多目标锁定，织云只调整外飞段。光束仍按原节奏结算，素湍只处理新水流。
+- 榴弹、箭矢和飞镖等物理弹通过沿途检查后，最后一段仍需实际碰撞。狂鲨先完成游戏自身的校正，保留反弹和引信，提前接触可能影响后续弹跳。墙角或盾牌挡住弹体时会保留原飞行。
+- 「**已就绪**」表示正在等候可用射击。「**刚触发**」显示半秒，表示模组已处理这一发。实战还可能显示「仅副射击」「无适用弹体」「路径受阻」「未找到弱点」「超出射程」。最后的命中、暴击及伤害均由游戏决定。
 - 单独使用时，将敌人置于当前锁定角度和最大距离内。可在「选敌与标记」设置软锁和强锁角度、优先目标与切换门槛。其他选敌功能可能扩大范围，自动战斗可以全向选敌。
-- 瞬击生效时优先寻找可见弱点。关掉后恢复原来的「击打部位」。没有可靠的弱点、枪口被挡、超出原射程或不支持该弹种时，保留原有射击及其他已开启的辅助。预命中、反弹、持续光束、近战和其他角色的射击不走瞬击。
+- 开启时优先寻找真实可见的弱点，关闭后恢复原来的「击打部位」。不可见、碰撞已发生、目标失效或当前弹道不适用时，保留原版射击和其他已开启的辅助。
 - 「显示瞄点」可以单独开启。瞬击选择可用弱点时标记实时位置，普通弹道仍可显示提前量。第五幕烛龙战优先处理晶柱，不强制将晶柱当作普通敌人弱点。
 
 **解除伤害上限**（`Combat/RemoveDamageCaps`，默认关）与自动战斗独立。按 **Home → 战斗** 勾选一次，之后进入单人关卡或自己当房主时自动生效。加入别人主持的房间时不会修改伤害。房主使用的是共享公式，队友的伤害也可能变化，建议只在队友知情的私人房间使用。
@@ -221,7 +222,7 @@ v0.35.0 删掉的面板页：暴力、瞄准、子弹、自动扳机、界面（
 ### 3.1 启动时应该看到
 
 ```
-LOAD          GRAssist loaded v0.52.3 (verified against game build 27663057)
+LOAD          GRAssist loaded v0.53.0 (verified against game build 27663057)
 HOOK_BUILD    ok ... build=27663057 folded=9026 (deny-list active)
 IMGUI_LOAD    dir='…\BepInEx\plugins\GRAssist' ok handle=0x…
 TICK_PATCH    patched 11/11
@@ -253,9 +254,11 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 | `STATE_CENSUS` | v0.37.1：本局**第一次**出现的状态编号（只记录，整个会话最多 60 行）：`who=hero`（英雄，每 2 s 看一次）/ `who=monster`（每只怪每关看一次），`epoch=` 第几关、`dist=` 离你多远、`n=` 身上状态总数、`new=[…]` 新出现的编号。进「抵近射击」房间时请把这几行回报，用来确认房间挑战版的状态编号 |
 | `MOVE_SPEED` / `MOVE_SPEED_PATCH` | v0.37.0 移速调节：启动时 `MOVE_SPEED_PATCH 1/1 … rva=`；状态变化时 `on mult= cap= game= eff=` / `off reason=master-off|off|not-in-level|dead|neutral|no-motor`；开着时每 2 s 一行：`game=` 游戏自身移速（米/秒）、`eff=` 调节后的上限、`in=` / `out=` 最近一帧移动时调节前 / 后的速度、`applies=` 改了几帧、`capped=` 其中被上限截断的帧数、`force=` 技能强制位移没改的帧数 |
 | `FLIGHT_PATCH` / `FLIGHT` | 查看移动入口是否绑定成功、实际速度、穿墙状态与暂停或退出原因。`rollback=clear` 表示退回安全位置 |
-| `INSTANT_TRACE_PATCH` | 六方独立入口。`INSTANT_HIT` 中 `path=trace` 表示追踪弹的第一段，`path=ray` 表示普通射线弹，`sid` 是武器编号 |
+| `INSTANT_TRACE_PATCH` / `INSTANT_STEP_PATCH` | 追踪弹和独立弹道入口，正常分别显示 `1/1`、`6/6` |
+| `INSTANT_SEGMENT_PATCH` / `INSTANT_PHYSICAL_PATCH` | 水流、灵针和分裂箭共 `8/8`，物理弹 `1/1` |
+| `INSTANT_BEAM_PATCH` | 直射光束和锁定光束，正常有四行 `1/1` |
 | `TRACK_PATCH` / `INSTANT_STATE` | `1/1` 表示射弹入口已安装。单人局打开瞬击后，`state=ready` 表示可以尝试。`pause-panel`、`paused`、`shop-open`、`cutscene` 分别表示实际暂停菜单、时钟暂停、商店和过场 |
-| `INSTANT_HIT` / `INSTANT_HIT_SKIP` | `apply` 表示已交由游戏判定，实际伤害以游戏为准。无可见弱点、超出原射程、枪口有遮挡时退回常规弹道。成功瞬击的同一发不会再重复追踪 |
+| `INSTANT_HIT` / `INSTANT_HIT_SKIP` | `sid` 为武器编号，`skill` 和 `node` 表示发射分支，`path` 表示弹道类型。`apply` 是处理计数，`reason` 说明回退原因。一次射击可以有多颗弹丸，记录按频率限制输出 |
 | `AUTOFIRE_NO_HOOKS` | 静默自瞄与追踪两个入口均没有绑定时停止自动开火。先核对本次启动的 `SILENT_AIM_PATCH` 和 `TRACK_PATCH` |
 | `ESP_CAMERA_PATCH` / `ESP_CAMERA` | 第三人称跟随相机更新后应见 `route=tps-boom`。`tps-fallback` 表示使用当前视图回退 |
 | `SMITH_PATCH` / `SMITH` / `SMITH_BUY` | 强化钩子、选中的左右槽位、武器编号、实际升级幅度、当前铜币和停止原因 |
@@ -305,7 +308,7 @@ MENU_LANG     en labels=… cjk=0 … pages=Combat,Visuals,Skills,Misc complete
 ### 4.1 面板打不开
 
 1. **先查游戏版本。** 游戏更新后，如果模组尚未适配新的构建指纹，就会自动熔断。打开 `BepInEx/cache/GRAssist/plugin-heartbeat.log`，找到本次启动的 `HOOK_BUILD`。出现 `MISMATCH` 时，面板和功能会全部停用。安装匹配当前游戏版本的模组后再试。
-2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.52.3]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
+2. **核对安装目录。** 若没有模组日志，在 `BepInEx/LogOutput.log` 中找 `Loading [GRAssist 0.53.0]`。若没有这行，检查 `winhttp.dll`、`doorstop_config.ini`、`BepInEx`、`dotnet` 是否和游戏 EXE 同级，并确认完整解压了 `win-x64.zip`。
 3. **核对面板和按键。** 如果 `HOOK_BUILD ok`，检查 `IMGUI_LOAD … ok`、`IMGUI_ACTIVE … active=True` 和 `MENU_KEY`。把游戏窗口切回前台，按设置中的菜单键或备用键。默认是 Home 和 F7。
 
 ### 4.2 闪退

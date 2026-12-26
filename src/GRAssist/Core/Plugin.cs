@@ -155,6 +155,10 @@ public partial class Plugin : BasePlugin
         SilentAim.Patch();      // v0.15.0: 静默自瞄 - postfix on CArgBase.GetScreenRayEndPos (only while enabled)
         BulletTracking.Patch(); // 子弹追踪 - prefix on RayCastCartoon.HitTargetCtrl (only while enabled)
         InstantHit.PatchTrace(); // Separate native homing projectile path, before its acceleration update.
+        InstantHit.PatchSteps();
+        InstantHit.PatchStreams();
+        InstantHit.PatchBeam();
+        InstantHit.PatchPhysical();
         // v0.20.2: one line that proves the single-detour invariant (total == unique, duplicates == 0).
         Heartbeat("PATCH_OWNERS", HookGuard.Summary());
         // NOTE: no game-API call may happen here (v0.4.0 SettingManager incident). Every game type access is gated

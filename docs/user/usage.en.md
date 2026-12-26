@@ -1,6 +1,6 @@
 # GRAssist for Gunfire Reborn
 
-**v0.52.3 · Windows x64 · Steam build 27663057**
+**v0.53.0 · Windows x64 · Steam build 27663057**
 
 Press **Home** to open the panel. Select **English** at the top, next to the menu key. The four tabs now read **Combat**, **Visuals**, **Skills** and **Misc**. Click **中文** in the same place to switch back. The panel remembers your choice and keeps the current tab open.
 
@@ -35,12 +35,13 @@ Both features start off and require a solo run. Check **Combat → Enable mod** 
 - Press **F9** in a level to toggle flight. **WASD** moves horizontally even when looking up or down. Hold either in-game jump binding to climb or either **Ctrl** key to descend. Release the movement keys to hover.
 - **Misc → Flight** lets you rebind the key and set a speed from 1 to 80 m/s, with 10 m/s as the default. **No clip** allows movement through walls. Return to open space before switching it off. If still inside geometry, the mod checks the last clear position and the entry point before trying to move you back.
 - Flight suspends bunny hopping and speed adjustments. Menus, shops, cutscenes, losing focus and forced movement can temporarily return control to the game. Changing levels, dying, turning off the master switch or restarting disarms flight. Your key, speed and no-clip preference are retained.
-- Turn on **Combat → Instant hit** for manual shots or auto combat. Supported main-weapon shots can reach an exposed weak spot on their first collision check. Your character stays in place. The game still handles collisions, penetration, range and damage. Blocked shots, shots without a valid weak spot, pre-hit rounds, bouncing rounds, beams and melee attacks use their normal handling. The original aim-point preference is retained.
-- **Ready** means instant hit is armed. **Triggered** appears for half a second when a shot is passed to the game for collision testing. Damage and weak-spot credit are still determined by the game.
-- Foundry is supported when equipped. Ordinary shots from Hexagon (weapon 1007) use the native homing route. Only a new round in its initial straight segment with a single hit remaining is eligible. Other homing shots, physical grenades and continuous beams keep their normal flight or damage logic. The log shows `INSTANT_TRACE_PATCH` for the homing hook and `path=trace` or `path=ray` in `INSTANT_HIT`.
+- For solo play, open **Home → Combat → Instant hit**. It works with manual fire or auto combat and is off by default. Your character stays in place. The [weapon table](instant-hit.md) lists all 77 weapons by ID and Chinese name, including the 75 with at least one eligible attack.
+- Straight and homing shots can reach an exposed weak spot on the first collision check. Split projectiles retain their stages. Physical rounds still need the final collision. Weapon 1404 finishes its built-in correction first. Its fuse stays intact, but earlier contact can change subsequent bounces. Beams keep their original damage ticks.
+- **Ready** means the feature is armed. **Triggered** appears for half a second after a shot adjustment. The game decides contact, critical hits and damage. **Path blocked**, **Out of range** and **No exposed weak spot** explain common fallbacks.
+- **Secondary only** applies to weapons 1312, 1601, 1602 and 1603. **No projectile** applies to the expanding ring on 1415 and the melee swings on 1606. Existing multi-target locks, recalls, follow-up explosions, chain effects and melee swings retain their own rules.
 - Under **Combat → Targeting and markers**, adjust the priority, switch margin and aim cones. Manual instant hit uses the active cone when used on its own. Auto combat selects in all directions. The live point replaces the lead marker for an instant weak-spot shot.
 - In **Visuals**, **Third-person pull** controls camera pull in third person. Expand **Drawing limits** to set the range and number of markers, outline width and skeleton limits.
-- Check `FLIGHT_PATCH` and `TRACK_PATCH` for `1/1`. The `FLIGHT` line shows activation and suspension. With instant hit enabled, `INSTANT_STATE state=ready` indicates that eligible rounds can be processed. `INSTANT_HIT` records a shot submitted to the game for collision testing. `INSTANT_HIT_SKIP` gives the reason for a fallback. Successful instant hits skip further tracking for that round.
+- Check `FLIGHT_PATCH`, `TRACK_PATCH`, `INSTANT_TRACE_PATCH` and `INSTANT_PHYSICAL_PATCH` for `1/1`. Other bindings report `INSTANT_STEP_PATCH 6/6`, `INSTANT_SEGMENT_PATCH 8/8` and four `INSTANT_BEAM_PATCH 1/1` entries. `INSTANT_STATE state=ready` indicates that the feature is available. `INSTANT_HIT` logs the weapon ID, skill, node and path. `INSTANT_HIT_SKIP` reports fallbacks. The rate-limited counters track shot processing.
 - If auto combat fires without steering, check the loaded version. Version 0.52.1 fixes a false pause signal that blocked both silent aim and tracking in 0.52.0. With instant hit off, look for `apply` under `SILENT_AIM` and `TRACK`. If both hooks fail to bind, `AUTOFIRE_NO_HOOKS` reports that automatic fire has stopped.
 
 ## Zhulong in Act 5
@@ -82,6 +83,6 @@ Language = en
 - `zh` is the default. `en` selects English. If the Chinese font is unavailable, the panel uses English until a compatible font loads. Your saved preference stays intact.
 - The language setting covers the panel, tooltips, units, HUD, overlay categories and mod-generated hints. Names and descriptions supplied by the game follow the game's language. Diagnostic reports and configuration comments may contain Chinese.
 - English damage values use decimal units. For example, **1.5M** means 1,500,000 and **2.5B** means 2,500,000,000.
-- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.52.3]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
+- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.53.0]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
 
 [Configuration reference](config-reference.md) · [中文使用手册](usage.md)
