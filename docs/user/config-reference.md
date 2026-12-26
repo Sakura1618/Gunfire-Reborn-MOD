@@ -1,7 +1,7 @@
 # GRAssist 配置键参考（自动生成）
 
 > **不要手改本文件** —— 根据 `src/GRAssist/Core/Settings.cs` 的配置声明生成。
-> 版本 v0.52.0 · 配置 schema `0.35.0` · 共 174 个键 · 文件 `BepInEx\config\gra.assist.cfg`（运行中改动 ≤1 s 内热重载）。
+> 版本 v0.52.1 · 配置 schema `0.35.0` · 共 174 个键 · 文件 `BepInEx\config\gra.assist.cfg`（运行中改动 ≤1 s 内热重载）。
 > 说明列是代码里的原始描述（英文为主，含版本来历）；面板上的中文名见 [usage.md](usage.md)。
 
 | 段 | 键 | 默认值 | 说明 |

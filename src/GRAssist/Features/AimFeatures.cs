@@ -82,9 +82,7 @@ internal sealed class AimFeature
     /// </summary>
     public void Tick(bool triggerArmed)
     {
-        if (!Settings.Enabled.Value || !Plugin.InLevel || Plugin.MenuOpen || Plugin.ShopOpen ||
-            Plugin.CapturedInput || !Plugin.SafeFocused() || Time.timeScale <= 0f || Extra.HeroDead ||
-            !global::HeroCtrlMgr.HeroLive() || global::HeroCameraName.HeroCameraManager.InCG)
+        if (!ShotControl.Allowed() || !global::HeroCtrlMgr.HeroLive())
         {
             Restore();
             return;

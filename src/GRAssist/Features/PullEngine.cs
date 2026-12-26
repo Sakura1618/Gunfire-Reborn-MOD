@@ -3186,7 +3186,9 @@ internal sealed class PullEngine
             _rayBuf ??= new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit>(RayBufSize);
             var ray = new Ray(eye, dir / dist);
             var hits = _rayBuf;
-            int mask = StrictMask();
+            // Layer 17 is a targeting volume, not a bullet collision. It often surrounds
+            // the real head. Retain the separate strict LOS check for the selected target.
+            int mask = want != null ? ShotControl.ProjectileMask : StrictMask();
             int n = Physics.RaycastNonAlloc(ray, hits, dist + 0.3f, mask);
             if (n >= RayBufSize) { hits = Physics.RaycastAll(ray, dist + 0.3f, mask); n = hits != null ? hits.Length : 0; _bufFallbacks++; }
             if (hits == null) return "ok";

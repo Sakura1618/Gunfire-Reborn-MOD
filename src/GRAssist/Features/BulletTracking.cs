@@ -120,7 +120,7 @@ internal static class BulletTracking
     {
         why = null;
         if (!On || !_patched) { why = "off"; return false; }
-        if (!ShotControl.Allowed()) { why = "inactive"; return false; }
+        if (ShotControl.BlockReason() is string blocked) { why = blocked; return false; }
         if (sol == null || !sol.Fresh(now)) { why = "no-target"; return false; }
         if (!ShotControl.Registered(sol)) { why = "target-changed"; return false; }
         float range = Range;
@@ -196,7 +196,7 @@ internal static class BulletTracking
             if (!on && !predict && !instant) return;
             using var timing = CombatPerf.Measure(CombatPerf.Area.Tracking);
             if (__instance is not global::SkillBolt.RayCastCartoon ray) return;
-            if (!ShotControl.Allowed()) { if (on) Skip("inactive"); return; }
+            if (ShotControl.BlockReason() is string blocked) { if (on) Skip(blocked); return; }
             if (!NoSpreadGate.IsLocal(skill, out _)) return;        // the ctrl path is ours; teammates are rejected
 
             if (_bindEpoch != Plugin.LevelEpoch) { _binds.Clear(); _bindEpoch = Plugin.LevelEpoch; }

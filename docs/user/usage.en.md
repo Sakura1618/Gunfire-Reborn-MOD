@@ -1,6 +1,6 @@
 # GRAssist for Gunfire Reborn
 
-**v0.52.0 · Windows x64 · Steam build 27663057**
+**v0.52.1 · Windows x64 · Steam build 27663057**
 
 Press **Home** to open the panel. Select **English** at the top, next to the menu key. The four tabs now read **Combat**, **Visuals**, **Skills** and **Misc**. Click **中文** in the same place to switch back. The panel remembers your choice and keeps the current tab open.
 
@@ -38,7 +38,8 @@ Both features start off and require a solo run. Check **Combat → Enable mod** 
 - Turn on **Combat → Instant hit** for manual shots or auto combat. Supported main-weapon shots can reach an exposed weak spot on their first collision check. Your character stays in place. The game still handles collisions, penetration, range and damage. Blocked shots, shots without a valid weak spot, pre-hit rounds, bouncing rounds, beams and melee attacks use their normal handling. The original aim-point preference is retained.
 - Under **Combat → Targeting and markers**, adjust the priority, switch margin and aim cones. Manual instant hit uses the active cone when used on its own. Auto combat selects in all directions. The live point replaces the lead marker for an instant weak-spot shot.
 - In **Visuals**, **Third-person pull** controls camera pull in third person. Expand **Drawing limits** to set the range and number of markers, outline width and skeleton limits.
-- Check `FLIGHT_PATCH` and `TRACK_PATCH` for `1/1`. The `FLIGHT` line shows activation and suspension. `INSTANT_HIT` reports attempts and skip reasons. An attempt only means the shot was submitted to the game for collision testing.
+- Check `FLIGHT_PATCH` and `TRACK_PATCH` for `1/1`. The `FLIGHT` line shows activation and suspension. With instant hit enabled, `INSTANT_STATE state=ready` indicates that eligible rounds can be processed. `INSTANT_HIT` records a shot submitted to the game for collision testing. `INSTANT_HIT_SKIP` gives the reason for a fallback. Successful instant hits skip further tracking for that round.
+- If auto combat fires without steering, check the loaded version. Version 0.52.1 fixes a false pause signal that blocked both silent aim and tracking in 0.52.0. With instant hit off, look for `apply` under `SILENT_AIM` and `TRACK`. If both hooks fail to bind, `AUTOFIRE_NO_HOOKS` reports that automatic fire has stopped.
 
 ## Zhulong in Act 5
 
@@ -77,6 +78,6 @@ Language = en
 - `zh` is the default. `en` selects English. If the Chinese font is unavailable, the panel uses English until a compatible font loads. Your saved preference stays intact.
 - The language setting covers the panel, tooltips, units, HUD, overlay categories and mod-generated hints. Names and descriptions supplied by the game follow the game's language. Diagnostic reports and configuration comments may contain Chinese.
 - English damage values use decimal units. For example, **1.5M** means 1,500,000 and **2.5B** means 2,500,000,000.
-- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.52.0]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
+- If the panel is missing, check `BepInEx/LogOutput.log` for `Loading [GRAssist 0.52.1]`. If the mod log shows `HOOK_BUILD ok`, check `MenuKey` and `MenuKeyFallback` in the config file.
 
 [Configuration reference](config-reference.md) · [中文使用手册](usage.md)

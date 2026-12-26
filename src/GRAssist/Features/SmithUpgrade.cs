@@ -60,7 +60,7 @@ internal static class SmithUpgrade
     // A shop normally has timeScale == 0. Check the real pause panel and focus instead.
     private static bool Ready() => _bound && Settings.Enabled.Value && Settings.SmithUpgradeAll.Value &&
         Visible && Plugin.InLevel && Plugin.SafeFocused() && !Plugin.MenuOpen &&
-        !global::PCPauseManager.IsShowPausePanel && !Extra.HeroDead && LocalRun.Solo();
+        !Plugin.PauseVisible && !Extra.HeroDead && LocalRun.Solo();
 
     private static Panel Current()
     {

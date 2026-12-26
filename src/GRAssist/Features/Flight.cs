@@ -75,7 +75,7 @@ internal static partial class Flight
                 Restore("not-live-solo");
                 return;
             }
-            if (global::HeroCameraName.HeroCameraManager.InCG || global::PCPauseManager.IsShowPausePanel)
+            if (global::HeroCameraName.HeroCameraManager.InCG || Plugin.PauseVisible)
             {
                 Suspend("interaction");
                 return;
@@ -224,7 +224,7 @@ internal static partial class Flight
         return (uint)(frame - _tickFrame) <= 1 && Plugin.InLevel && SameScene() &&
             Settings.Enabled.Value && Settings.FlightEnabled.Value && !Blocked() &&
             LiveSolo() &&
-            !global::PCPauseManager.IsShowPausePanel && !global::HeroCameraName.HeroCameraManager.InCG &&
+            !Plugin.PauseVisible && !global::HeroCameraName.HeroCameraManager.InCG &&
             TryRig(out rig) && Owns(rig) && Controllable(rig.Hero);
     }
 

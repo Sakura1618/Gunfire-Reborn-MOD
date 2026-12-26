@@ -127,6 +127,9 @@ public partial class Plugin
     private static float _lastFocusLossAt = -1f;   // v0.33.0: realtime of the last focus loss (-1 = none yet)
     private const float AltTabWindow = 3f;         // v0.33.0: a pause that began this soon after a focus loss is "alt-tab"
     private static bool _pauseProbeLogged;
+    internal static bool PauseVisible { get; private set; }
+    private static bool _pauseKnown;
+    private static string _pauseFormPath;
     private static string _passthroughOwner;
     // v0.14.1 (A): the shop/merchant panel state (a shop panel needs its own mouse clicks and must never get an
     // injected ESC from the pause recovery).
@@ -160,13 +163,14 @@ public partial class Plugin
         float ts = 1f;
         try { ts = Time.timeScale; } catch { }
         bool paused = ts <= 0f;
+        RefreshPausePanel();
 
         // v0.7.6: one-time probe - proves that the game's own pause state (PCPauseManager) resolves through the
         // IL2CPP accessors, which both the FROZEN snapshot and the ESC-tap guard depend on.
         if (!_pauseProbeLogged)
         {
             _pauseProbeLogged = true;
-            Heartbeat("PAUSE_PROBE", $"pausedPanel={PausePanelShown()} askingForPause={PauseAsking()} " +
+            Heartbeat("PAUSE_PROBE", $"pausedPanel={PauseVisible} known={_pauseKnown} source=esc-form askingForPause={PauseAsking()} " +
                 $"recoverPaused={Settings.RecoverPaused.Value} ts={ts:F2} focused={focused}");
         }
 
@@ -224,7 +228,7 @@ public partial class Plugin
     /// v0.7.6 (item 1) — the freeze watchdog. It fires EVERY 2 s while Time.timeScale stays 0; the v0.7.4
     /// version fired once per episode, which is why a 22 s freeze produced a single line at the 2 s mark and
     /// then nothing. The snapshot is deliberately wide, so it must settle the cause by itself: the game's own
-    /// pause state (PCPauseManager.IsShowPausePanel / AskingForPause), our state (menu/capture/passthrough/
+    /// pause state (visible ESC form / AskingForPause), our state (menu/capture/passthrough/
     /// autofire/aim/cursor), the input state (mouse buttons, position, cursor lock/visibility), the native
     /// mouse-message accounting (forwarded vs swallowed) and the frame/level context.
     /// </summary>
@@ -238,7 +242,7 @@ public partial class Plugin
         if (now < _frozenNextLog) return;
         _frozenNextLog = now + interval;
 
-        bool panel = PausePanelShown();
+        bool panel = PauseVisible;
         Heartbeat("FROZEN", $"ts0 for {now - _frozenSince:F1}s ts={ts:F2} reason={(shop ? "shop-open" : "paused")} " +
             $"focused={focused} frame={Time.frameCount} " +
             $"scene={SafeScene()} inLevel={_inLevel} menu={_menuOpen} capture={_capture ?? "none"} " +
@@ -264,12 +268,12 @@ public partial class Plugin
             }
             return;
         }
-        if (panel)
+        if (panel || !_pauseKnown || PauseAsking() != "0")
         {
             if (!_recoverSkipLogged)
             {
                 _recoverSkipLogged = true;
-                Heartbeat("PAUSE_RECOVER", "skip reason=pausedPanel (the game is showing its own pause menu; not tapping ESC)");
+                Heartbeat("PAUSE_RECOVER", "skip reason=pause-active-or-unconfirmed (no ESC)");
             }
             return;
         }
@@ -405,13 +409,29 @@ public partial class Plugin
     private static string CursorLock() { try { return Cursor.lockState.ToString(); } catch { return "?"; } }
     private static string CursorVisible() { try { return Cursor.visible ? "true" : "false"; } catch { return "?"; } }
 
-    /// <summary>v0.7.6 (item 2): the game's own pause-panel state. `PCPauseManager` is the static class the
-    /// ESC menu uses (dump.cs TypeDefIndex 16543): IsShowPausePanel (property), AskingForPause, GamePause(),
-    /// GameResume(string), CheckReadyPause/Resume(), SetPauseActive(bool). Read-only here.</summary>
-    private static bool PausePanelShown()
+    // The game initializes IsShowPausePanel to true. It decides whether to open ESC on
+    // the next pause. Only the actual form can prove that ESC is currently visible.
+    // See combat-0521-evidence.md. Read once per Drive, never per pellet.
+    private static void RefreshPausePanel()
     {
-        try { return global::PCPauseManager.IsShowPausePanel; }
-        catch { return true; }
+        PauseVisible = false;
+        _pauseKnown = false;
+        try
+        {
+            var manager = UI.CUIManagerInstance.Instance;
+            if (manager == null) return;
+            if (string.IsNullOrEmpty(_pauseFormPath)) _pauseFormPath = global::UIFormName.PCESCSETTING_PANEL;
+            if (string.IsNullOrEmpty(_pauseFormPath)) return;
+            var ui = manager.GetBaseUIFormByPath(_pauseFormPath);
+            PauseVisible = ui != null && ui.gameObject.activeInHierarchy;
+            _pauseKnown = true;
+        }
+        catch (Exception ex)
+        {
+            // While the UI is being rebuilt the simulation clock and the enabled-form
+            // registry still guard input. Never attempt pause recovery on an unknown form.
+            if (ShouldLog("PAUSE_UI", 15)) Heartbeat("PAUSE_UI", "unknown " + ex.GetType().Name);
+        }
     }
 
     private static string PauseAsking()

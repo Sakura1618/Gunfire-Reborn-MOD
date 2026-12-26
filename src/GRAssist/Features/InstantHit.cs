@@ -4,47 +4,19 @@ using RayCartoon = SkillBolt.RayCastCartoon;
 
 namespace GRAssist;
 
-/// <summary>Game thread only. An already flying round can outlive the aim solution or the active window.</summary>
-internal static class ShotControl
-{
-    internal static bool Allowed()
-    {
-        try
-        {
-            return Settings.Enabled.Value && Plugin.InLevel && !Plugin.MenuOpen && !Plugin.ShopOpen && !Plugin.CapturedInput &&
-                Plugin.SafeFocused() && Time.timeScale > 0f && !global::PCPauseManager.IsShowPausePanel &&
-                !global::HeroCameraName.HeroCameraManager.InCG && !Extra.HeroDead;
-        }
-        catch { return false; }
-    }
-
-    // A target may leave the registry between selection and shot creation.
-    internal static bool Registered(AimSolution sol)
-    {
-        try
-        {
-            if (sol.ObjPtr == IntPtr.Zero || GameApi.Ptr(sol.Obj) != sol.ObjPtr ||
-                GameApi.Ptr(global::NewPlayerManager.GetPlayer(sol.TargetId)) != sol.ObjPtr ||
-                sol.Obj.ObjectID != sol.TargetId) return false;
-            var props = sol.Obj.playerProp;
-            return props == null || props.Dead == 0;
-        }
-        catch { return false; }
-    }
-}
-
 /// <summary>
 /// 子弹瞬击. One original HitTargetCtrl call from the original check position, with enough travel to
 /// reach the live weak spot. See docs/evidence/instant-hit-052-evidence.md for build 27663057.
 /// </summary>
 internal static class InstantHit
 {
-    private const int CheckMask = unchecked((int)0xC0111811); // RayCastCartoonMaskWithPower
     private const int Normal = 0, OneDistance = 4;
     private const int All = 0, Enemy = 1, AllExceptSelf = 3; // GO_ENUM.OBJ_TYPE
     private static bool _armed;
     private static int _epoch = -1, _applies, _skips;
     private static float _nextApply, _nextSkip;
+    private static string _status;
+    private static int _stateLines;
 
     // The shared selector reads this immediately after Tick. No Unity calls from a status reader.
     internal static bool Active
@@ -65,10 +37,19 @@ internal static class InstantHit
         _armed = false;
         try
         {
-            if (!BulletTracking.Patched || !Settings.Enabled.Value || !Settings.InstantHit.Value ||
-                !ShotControl.Allowed() || !global::HeroCtrlMgr.HeroLive() || !LocalRun.Solo()) return;
+            if (!Settings.Enabled.Value || !Settings.InstantHit.Value) { _status = null; return; }
+            string reason = !BulletTracking.Patched ? "unpatched" : ShotControl.BlockReason();
+            if (reason == null && !global::HeroCtrlMgr.HeroLive()) reason = "hero-unavailable";
+            if (reason == null && !LocalRun.Solo()) reason = "not-solo";
             _epoch = Plugin.LevelEpoch;
-            _armed = true;
+            _armed = reason == null;
+            string state = reason ?? "ready";
+            if (_status != state && _stateLines < 80)
+            {
+                _status = state;
+                _stateLines++;
+                Plugin.Heartbeat("INSTANT_STATE", $"state={state} epoch={_epoch}");
+            }
         }
         catch (Exception e) { Error(e); }
     }
@@ -198,7 +179,7 @@ internal static class InstantHit
 
     private static bool WeakFirst(Transform root, Vector3 origin, Vector3 direction, float length)
     {
-        if (!Ballistics.Finite(direction) || !Physics.Raycast(origin, direction, out var hit, length, CheckMask))
+        if (!Ballistics.Finite(direction) || !Physics.Raycast(origin, direction, out var hit, length, ShotControl.ProjectileMask))
             return false;
         var collider = hit.collider;
         return HitZones.Live(collider) && collider.transform.IsChildOf(root) &&

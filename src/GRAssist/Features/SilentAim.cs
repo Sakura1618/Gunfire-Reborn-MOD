@@ -41,6 +41,7 @@ namespace GRAssist;
 internal static class SilentAim
 {
     private static bool _patched;
+    internal static bool Patched => _patched;
     private static bool _centerRay;          // v0.22.0: the center-ray prefix is bound on the same detour
     private static bool _checkBullet;        // v0.22.0: the CreateCheckBullet fallback is bound instead
     private static int _applies, _skips;
@@ -268,7 +269,7 @@ internal static class SilentAim
         why = null;
         if (!_patched) { why = "unbound"; return false; }
         if (!On) { why = "off"; return false; }
-        if (!ShotControl.Allowed()) { why = "inactive"; return false; }
+        if (ShotControl.BlockReason() is string blocked) { why = blocked; return false; }
         if (!Armed(Plugin.AimBindHeld)) { why = "need-bind"; return false; }
         // constant reasons only: the trigger calls this every tick while armed (no per-frame formatting)
         if (sol == null || !sol.Fresh(now)) { why = "no-target"; return false; }
@@ -306,7 +307,7 @@ internal static class SilentAim
             bool instant = InstantHit.Active;
             bool census = on || BulletTracking.On || instant;
             if (!census && !watch) return;
-            if (!ShotControl.Allowed()) { if (on) Skip("inactive"); return; }
+            if (ShotControl.BlockReason() is string blocked) { if (on) Skip(blocked); return; }
             // v0.32.0 (review #6): only OUR shots are redirected (the same local-caster rule as 子弹追踪 / 无扩散).
             if (!NoSpreadGate.IsLocal(skill, out var whyLocal)) { if (on) Skip(whyLocal); return; }
             if (census) CartoonCensus(cartoon);

@@ -118,8 +118,7 @@ internal sealed class AutoFireFeature
                 _armEpoch = Plugin.LevelEpoch;
                 _armBind = key;
             }
-            if (!Settings.Enabled.Value || !Plugin.InLevel || Plugin.MenuOpen || Plugin.ShopOpen ||
-                Plugin.CapturedInput || !Plugin.SafeFocused() || Time.timeScale <= 0f)
+            if (!ShotControl.Allowed())
             {
                 _latched = _armed = false;
                 return;
@@ -167,14 +166,16 @@ internal sealed class AutoFireFeature
             PollArm();    // no-op when Drive already polled this frame
 
             if (!_armed) { Reset(); Release("trigger off"); return; }
-            if (!Plugin.InLevel) { Reset(); Release("not in level"); return; }
-            if (Time.timeScale <= 0f) { Reset(); Release("paused"); return; }
-            if (!Plugin.SafeFocused()) { Reset(); Release("focus-lost"); return; }
-            if (Extra.HeroDead || !global::HeroCtrlMgr.HeroLive()) { ForceRelease("hero dead"); return; }
-            if (global::HeroCameraName.HeroCameraManager.InCG) { ForceRelease("cutscene"); return; }
-            // v0.34.0: the same "the player is using the mouse for something else" guards as the pull.
-            if (Plugin.MenuOpen) { Reset(); Release("menu-open"); return; }
-            if (Plugin.ShopOpen) { Reset(); Release("shop-open"); return; }
+            string blocked = ShotControl.BlockReason();
+            if (blocked != null) { ForceRelease(blocked); return; }
+            if (!global::HeroCtrlMgr.HeroLive()) { ForceRelease("hero dead"); return; }
+            if (Eff.Auto && !SilentAim.Patched && !BulletTracking.Patched)
+            {
+                ForceRelease("no shot hooks");
+                if (Plugin.ShouldLog("AUTOFIRE_NO_HOOKS", 10))
+                    Plugin.Heartbeat("AUTOFIRE_NO_HOOKS", "automatic fire stopped, neither shot hook is installed");
+                return;
+            }
             if (Eff.FireNeedAimBind && !Binds.Down(Settings.AimBind.Value)) { Reset(); Release("aim bind not held"); return; }
 
             float now = Time.realtimeSinceStartup;
