@@ -847,8 +847,8 @@ internal static class ImGuiUi
             T("游戏中按这个键开关自动战斗（只能是键盘键）。", "Press this keyboard key in game to toggle auto combat."));
 
         Check(T("子弹瞬击", "Instant hit"), Settings.InstantHit,
-            T("单人模式下，支持的子弹会立即命中可见弱点。生效时优先选取弱点，保留原来的击打部位设置。没有可用弱点时按原有弹道处理。独立于自动战斗，默认关闭。",
-              "In solo play, supported shots hit an exposed weak spot immediately. This prioritizes weak spots without changing the saved aim point. Other shots follow their usual path. Independent of Auto combat and off by default."));
+            T("单人模式下，普通射线子弹、熔炉和六方的普通直飞弹可在首帧打向可见弱点。狂鲨榴弹、持续光束、被挡住或无弱点的射击保留原有弹道。状态栏的「刚触发」表示已提交判定。独立于自动战斗，默认关闭。",
+              "Solo only. Supported rounds, including Foundry and standard Hexagon shots, can reach an exposed weak spot on the first check. Grenades, beams and blocked shots keep their usual behavior. Triggered means the game received the collision check. Off by default."));
         Section(T("拉枪", "Aim assist"));
         if (Grid("cb_p", 3))
         {
@@ -1556,7 +1556,14 @@ internal static class ImGuiUi
                 Col = Settings.FlightNoClip.Value ? 0xFF38C5FF : hot,
             });
         if (Plugin.InstantActiveSnapshot)
-            hud.Add(new HudLine { Text = T("子弹瞬击", "Instant hit"), Col = hot });
+        {
+            bool applied = InstantHit.RecentlyApplied;
+            hud.Add(new HudLine
+            {
+                Text = applied ? T("子弹瞬击 · 刚触发", "Instant hit · Triggered") : T("子弹瞬击 · 已就绪", "Instant hit · Ready"),
+                Col = applied ? hot : normal,
+            });
+        }
         if (Plugin.AimTargetSnapshot >= 0)
         {
             int metres = (int)MathF.Round(Plugin.AimDistSnapshot);

@@ -313,7 +313,9 @@ internal static class SilentAim
             if (census) CartoonCensus(cartoon);
             // Preserve the game's near-muzzle contact for HitTargetCtrl. Clearing it here would
             // make a blocked shot look like a fresh, unobstructed round to the instant-hit prefix.
-            if (instant && cartoon is global::SkillBolt.CCartoonBase first && first.UsePreHit) return;
+            if (instant && (cartoon is global::SkillBolt.CCartoonBase first && first.UsePreHit ||
+                cartoon is global::SkillBolt.TraceCartoon trace && trace.UsePreHit ||
+                cartoon is global::SkillBolt.ThrowByPowerCartoon grenade && grenade.UsePreHit)) return;
             if (!on) { if (watch) PullEngine.NoteShotAlong(cr.origin, cr.direction); return; }
             var sol = Plugin.AimSolutionNow;
             float now = Time.realtimeSinceStartup;
@@ -465,7 +467,7 @@ internal static class SilentAim
 /// equal <c>HeroEquipWeapon.HeroObj.ObjectID</c>;</item>
 /// <item><c>IsTeamer</c> (0x22) rejects a teammate's cast;</item>
 /// <item><c>Weapon</c> (0xB0) is an ITEM ID - <c>ItemManager.GetItemByID</c> (RVA 0x11B8160) resolves it, and
-/// <c>ItemMainType</c> (0x20) must be <c>MAIN_TYPE_MAINWEAPON = 69632</c>, with <c>ItemSubType</c> (0x24)
+/// <c>ItemMainType</c> (0x20) must be a main weapon or the current Foundry, with <c>ItemSubType</c> (0x24)
 /// <c>SUB_TYPE_CLOSEWEAPON = 69640</c> (fists) excluded.</item>
 /// </list>
 /// Pure read; every access is guarded and a failed read returns false (inert).
@@ -473,6 +475,7 @@ internal static class SilentAim
 internal static class NoSpreadGate
 {
     private const int MAIN_TYPE_MAINWEAPON = 69632;
+    private const int FundamentalWeapon = 98304, Foundry = 1202; // 27663057: instant-hit-0522-evidence.md
     private const int SUB_TYPE_CLOSEWEAPON = 69640;
 
     // v0.33.0 (perf): typed interop access (dump-25979701, unchanged in dump-26318253: SkillBolt.CSkillBase IsCtrl 0x20 / IsTeamer 0x22 /
@@ -513,10 +516,12 @@ internal static class NoSpreadGate
     }
 
     public static bool IsLocalMainWeapon(object skill, out int wid, out int sub, out int attId, out bool ctrl,
-        out string why)
+        out string why) => TryRangedWeapon(skill, out wid, out _, out sub, out attId, out ctrl, out why);
+
+    internal static bool TryRangedWeapon(object skill, out int wid, out int sid, out int sub, out int attId,
+        out bool ctrl, out string why)
     {
-        wid = 0;
-        sub = 0;
+        wid = sid = sub = 0;
         if (!IsLocal(skill, out why, out ctrl, out attId)) return false;
         try
         {
@@ -527,7 +532,13 @@ internal static class NoSpreadGate
             if (item == null) { why = "no-item"; return false; }
             int main = (int)item.ItemMainType;
             sub = (int)item.ItemSubType;
-            if (main != MAIN_TYPE_MAINWEAPON) { why = "not-mainweapon"; return false; }
+            sid = item.SID;
+            if (main == FundamentalWeapon)
+            {
+                if (!ctrl || sid != Foundry || item.ItemID != wid || BulletSpeed.MainItem != wid)
+                { why = "not-current-foundry"; return false; }
+            }
+            else if (main != MAIN_TYPE_MAINWEAPON) { why = "not-mainweapon"; return false; }
             if (sub == SUB_TYPE_CLOSEWEAPON) { why = "melee"; return false; }
             return true;
         }
